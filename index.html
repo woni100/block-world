@@ -1,0 +1,3107 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="3D 블럭 월드">
+    <meta name="theme-color" content="#0f172a">
+    <link id="app-icon-svg" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%230ea5e9'/%3E%3Crect x='22' y='28' width='84' height='74' rx='10' fill='%2392400e'/%3E%3Crect x='22' y='28' width='84' height='28' rx='10' fill='%234ade80'/%3E%3Crect x='22' y='46' width='84' height='12' fill='%2322c55e'/%3E%3Crect x='46' y='64' width='36' height='26' rx='4' fill='%23bae6fd'/%3E%3C/svg%3E">
+    <link id="apple-touch-icon-link" rel="apple-touch-icon" sizes="180x180" href="">
+    <title>우리만의 3D 블럭 월드 - 지하철 스크린도어 & 멀티 세이브</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@500;700;900&display=swap');
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            height: 100dvh;
+            overflow: hidden;
+            background: #0f172a;
+            font-family: 'Noto Sans KR', sans-serif;
+            touch-action: none;
+        }
+
+        /* 아이패드/아이폰 전체화면 안전 여백 */
+        #hud-top {
+            padding-top: max(0.5rem, env(safe-area-inset-top));
+            padding-left: max(0.5rem, env(safe-area-inset-left));
+            padding-right: max(0.5rem, env(safe-area-inset-right));
+        }
+        #hud-bottom {
+            padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+            padding-left: max(0.5rem, env(safe-area-inset-left));
+            padding-right: max(0.5rem, env(safe-area-inset-right));
+        }
+
+        #game-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .game-btn {
+            box-shadow: 0 4px 0 rgba(0, 0, 0, 0.28), 0 6px 14px rgba(0, 0, 0, 0.2);
+            transition: transform 0.08s ease, box-shadow 0.08s ease;
+            cursor: pointer;
+        }
+
+        .game-btn:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 rgba(0, 0, 0, 0.28);
+        }
+
+        /* 조준점 */
+        #crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 24px;
+            height: 24px;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 15;
+        }
+        #crosshair::before, #crosshair::after {
+            content: '';
+            position: absolute;
+            background: rgba(255, 255, 255, 0.92);
+            box-shadow: 0 0 3px rgba(0, 0, 0, 0.85);
+            border-radius: 2px;
+        }
+        #crosshair::before { top: 10px; left: 2px; width: 20px; height: 4px; }
+        #crosshair::after  { left: 10px; top: 2px; width: 4px; height: 20px; }
+
+        /* 물속 시야 오버레이 */
+        #underwater-overlay {
+            position: fixed;
+            inset: 0;
+            background: radial-gradient(circle, rgba(14, 165, 233, 0.28) 0%, rgba(3, 105, 161, 0.62) 100%);
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.25s ease;
+            z-index: 10;
+        }
+        #underwater-overlay.active { opacity: 1; }
+
+        /* 피격 빨간 플래시 */
+        #damage-flash {
+            position: fixed;
+            inset: 0;
+            background: rgba(239, 68, 68, 0.45);
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.2s ease;
+            z-index: 12;
+        }
+        #damage-flash.active { opacity: 1; }
+
+        /* 가상 조이스틱 */
+        #joystick-zone {
+            width: 120px;
+            height: 120px;
+            border-radius: 9999px;
+            background: rgba(15, 23, 42, 0.42);
+            border: 3px solid rgba(255, 255, 255, 0.45);
+            backdrop-filter: blur(4px);
+            position: relative;
+            touch-action: none;
+        }
+        #joystick-knob {
+            width: 52px;
+            height: 52px;
+            border-radius: 9999px;
+            background: radial-gradient(circle at 35% 35%, #ffffff, #cbd5e1);
+            border: 3px solid #0ea5e9;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+        }
+
+        /* 핫바 스크롤 숨김 */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        .hotbar-slot {
+            min-width: 52px;
+            height: 52px;
+            transition: transform 0.12s ease, border-color 0.12s ease;
+        }
+        .hotbar-slot.selected {
+            transform: translateY(-4px) scale(1.08);
+            border-color: #facc15 !important;
+            background: rgba(250, 204, 21, 0.28) !important;
+            box-shadow: 0 0 12px rgba(250, 204, 21, 0.7);
+        }
+
+        input {
+            user-select: text;
+            -webkit-user-select: text;
+        }
+    </style>
+</head>
+<body>
+    <!-- 3D 캔버스 -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- 수중 / 피격 오버레이 & 조준점 -->
+    <div id="underwater-overlay"></div>
+    <div id="damage-flash"></div>
+    <div id="crosshair"></div>
+
+    <!-- 상단 HUD -->
+    <div id="hud-top" class="fixed top-0 left-0 right-0 z-20 p-2 sm:p-3 pointer-events-none flex flex-col gap-1.5">
+        <div class="flex items-start justify-between gap-2">
+            <!-- 왼쪽: 타이틀 + 세이브 배지 + HP + 좌표 -->
+            <div class="pointer-events-auto bg-slate-900/70 backdrop-blur-md text-white rounded-2xl px-3 py-2 border border-white/20 shadow-lg max-w-[54vw] sm:max-w-xs">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="text-base">🚇</span>
+                    <span class="text-xs sm:text-sm font-extrabold tracking-tight">3D 블럭 월드</span>
+                    <span id="save-badge" class="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/85 text-white font-bold">슬롯1 · 준비</span>
+                </div>
+                <!-- HP 바 -->
+                <div class="mt-1.5 flex items-center gap-2">
+                    <span class="text-xs font-extrabold text-rose-400">❤️ HP</span>
+                    <div class="flex-1 h-3 bg-slate-700 rounded-full overflow-hidden border border-white/20 min-w-[78px]">
+                        <div id="hp-bar" class="h-full bg-gradient-to-r from-rose-500 to-pink-400 transition-all duration-200" style="width: 100%;"></div>
+                    </div>
+                    <span id="hp-text" class="text-[11px] font-bold">100</span>
+                </div>
+                <!-- 좌표 & 상태 -->
+                <div class="mt-1 flex items-center gap-2 flex-wrap text-[11px] font-bold text-sky-200">
+                    <span id="coords-display">📍 X:0 Y:2 Z:5</span>
+                    <span id="status-badge" class="hidden px-1.5 py-0.5 rounded-md bg-sky-500/80 text-white text-[10px]"></span>
+                </div>
+            </div>
+
+            <!-- 오른쪽: 주요 모드/기능 버튼 -->
+            <div class="pointer-events-auto flex flex-wrap justify-end gap-1.5 max-w-[46vw] sm:max-w-xl">
+                <button id="btn-fly" class="game-btn bg-gradient-to-b from-sky-400 to-blue-600 text-white px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-2xl font-extrabold text-xs flex items-center gap-1">
+                    <span>🕊️</span><span class="hidden sm:inline">날기</span>
+                </button>
+                <button id="btn-dive" class="game-btn bg-gradient-to-b from-cyan-400 to-teal-600 text-white px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-2xl font-extrabold text-xs flex items-center gap-1">
+                    <span>🤿</span><span id="btn-dive-label" class="hidden sm:inline">잠수</span>
+                </button>
+                <button id="btn-combat-mode" class="game-btn bg-gradient-to-b from-amber-400 to-orange-600 text-white px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-2xl font-extrabold text-xs flex items-center gap-1">
+                    <span id="combat-mode-icon">🛡️</span><span id="combat-mode-text" class="hidden sm:inline">평화</span>
+                </button>
+                <button id="btn-garage" class="game-btn bg-gradient-to-b from-yellow-400 to-amber-500 text-slate-900 px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-2xl font-extrabold text-xs flex items-center gap-1">
+                    <span>🚗</span><span class="hidden sm:inline">탈것</span>
+                </button>
+                <button id="btn-subway-tp" class="game-btn bg-gradient-to-b from-emerald-400 to-teal-600 text-white px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-2xl font-extrabold text-xs flex items-center gap-1">
+                    <span>🚇</span><span class="hidden sm:inline">지하철역</span>
+                </button>
+                <button id="btn-daynight" class="game-btn bg-gradient-to-b from-indigo-400 to-purple-600 text-white px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-2xl font-extrabold text-xs" title="낮/밤 전환">
+                    ☀️
+                </button>
+                <button id="btn-home" class="game-btn bg-gradient-to-b from-lime-500 to-green-600 text-white px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-2xl font-extrabold text-xs" title="처음 위치로">
+                    🏠
+                </button>
+                <button id="btn-save" class="game-btn bg-gradient-to-b from-emerald-500 to-green-700 text-white px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-2xl font-extrabold text-xs" title="세이브 파일 관리">
+                    💾
+                </button>
+                <button id="btn-reset" class="game-btn bg-gradient-to-b from-rose-400 to-red-600 text-white px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-2xl font-extrabold text-xs" title="현재 슬롯 초기화">
+                    🔄
+                </button>
+                <button id="btn-fullscreen" class="game-btn bg-gradient-to-b from-violet-400 to-purple-600 text-white px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-2xl font-extrabold text-xs" title="전체화면 전환">
+                    ⛶
+                </button>
+                <button id="btn-help" class="game-btn bg-gradient-to-b from-slate-500 to-slate-700 text-white px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-2xl font-extrabold text-xs" title="도움말">
+                    ❓
+                </button>
+            </div>
+        </div>
+
+        <!-- NPC 타겟 체력 바 -->
+        <div id="npc-target-bar" class="hidden self-center bg-slate-900/80 backdrop-blur-md text-white px-4 py-1.5 rounded-2xl border border-amber-400/70 shadow-lg flex items-center gap-3">
+            <span id="npc-target-name" class="text-xs font-extrabold text-amber-300">🧟 좀비</span>
+            <div class="w-28 h-2.5 bg-slate-700 rounded-full overflow-hidden">
+                <div id="npc-target-hp" class="h-full bg-rose-500 transition-all" style="width: 100%;"></div>
+            </div>
+        </div>
+
+        <!-- 실시간 지하철 LED 안내판 (지하/탑승 시 표시) -->
+        <div id="subway-signboard" class="hidden pointer-events-auto self-center bg-slate-900/90 backdrop-blur-md text-white px-3.5 py-2 rounded-2xl border-2 border-emerald-400 shadow-xl max-w-[94vw] sm:max-w-lg">
+            <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2">
+                    <span id="subway-cur-badge" class="px-2 py-0.5 rounded-full bg-emerald-500 text-white text-xs font-extrabold">① 중앙역</span>
+                    <span class="text-slate-400 text-xs font-bold">▶ 다음:</span>
+                    <span id="subway-next-name" class="text-xs font-extrabold text-amber-300">② 공원역</span>
+                </div>
+                <button id="btn-subway-auto" class="game-btn px-2.5 py-1 rounded-xl bg-slate-700 text-white text-[11px] font-extrabold border border-white/20">
+                    🤖 자동운전 OFF
+                </button>
+            </div>
+            <div id="subway-route-dots" class="mt-1.5 flex items-center justify-between gap-1 overflow-x-auto no-scrollbar"></div>
+        </div>
+    </div>
+
+    <!-- 토스트 알림 -->
+    <div id="toast-msg" class="fixed top-28 left-1/2 -translate-x-1/2 z-40 pointer-events-none opacity-0 transition-opacity duration-300 bg-slate-900/90 text-white font-extrabold text-xs sm:text-sm px-4 py-2.5 rounded-2xl border-2 border-amber-400 shadow-2xl text-center max-w-[90vw]">
+    </div>
+
+    <!-- 상호작용 컨텍스트 버튼 (문 열기, TNT 점화, 침대, 탈것 타기 등) -->
+    <div id="context-action-wrap" class="fixed bottom-44 left-1/2 -translate-x-1/2 z-25 hidden pointer-events-auto">
+        <button id="btn-context-action" class="game-btn bg-gradient-to-b from-amber-300 to-orange-500 text-slate-900 font-extrabold text-sm px-5 py-2.5 rounded-2xl border-2 border-white shadow-xl">
+            🚪 문 열기
+        </button>
+    </div>
+
+    <!-- 운전 중 전용 컨트롤 (경적 & 내리기) -->
+    <div id="vehicle-controls" class="fixed bottom-44 left-1/2 -translate-x-1/2 z-25 hidden pointer-events-auto flex items-center gap-2">
+        <button id="btn-vehicle-horn" class="game-btn bg-gradient-to-b from-yellow-300 to-amber-500 text-slate-900 font-extrabold text-sm px-4 py-2.5 rounded-2xl border-2 border-white">
+            📯 빵빵!
+        </button>
+        <button id="btn-vehicle-exit" class="game-btn bg-gradient-to-b from-rose-400 to-red-600 text-white font-extrabold text-sm px-4 py-2.5 rounded-2xl border-2 border-white">
+            🚶 내리기
+        </button>
+    </div>
+
+    <!-- 하단 컨트롤러 (왼쪽 조이스틱 + 오른쪽 액션 버튼 + 중앙 하단 핫바) -->
+    <div id="hud-bottom" class="fixed bottom-0 left-0 right-0 z-20 p-2 sm:p-4 pointer-events-none flex flex-col gap-2">
+        <div class="flex items-end justify-between w-full">
+            <!-- 왼쪽 조이스틱 -->
+            <div class="pointer-events-auto flex flex-col items-center gap-1 ml-1 mb-1">
+                <div id="joystick-zone">
+                    <div id="joystick-knob"></div>
+                </div>
+            </div>
+
+            <!-- 오른쪽 액션 버튼들 -->
+            <div class="pointer-events-auto flex flex-col items-end gap-2 mr-1 mb-1">
+                <!-- 상승/하강 (점프 / 날기 / 잠수) -->
+                <div class="flex items-center gap-2">
+                    <button id="btn-down" class="hidden game-btn w-14 h-14 rounded-2xl bg-gradient-to-b from-cyan-500 to-blue-700 text-white font-extrabold text-xs flex flex-col items-center justify-center border-2 border-white/40">
+                        <span class="text-lg">⬇️</span>
+                        <span id="btn-down-label">하강</span>
+                    </button>
+                    <button id="btn-jump" class="game-btn w-16 h-16 rounded-2xl bg-gradient-to-b from-sky-400 to-blue-600 text-white font-extrabold text-xs flex flex-col items-center justify-center border-2 border-white/40">
+                        <span class="text-xl">⬆️</span>
+                        <span id="btn-jump-label">점프</span>
+                    </button>
+                </div>
+                <!-- 부수기(공격) & 놓기 -->
+                <div class="flex items-center gap-2">
+                    <button id="btn-break" class="game-btn w-16 h-16 rounded-2xl bg-gradient-to-b from-rose-400 to-red-600 text-white font-extrabold text-xs flex flex-col items-center justify-center border-2 border-white/40">
+                        <span id="btn-break-icon" class="text-xl">⛏️</span>
+                        <span id="btn-break-label">부수기</span>
+                    </button>
+                    <button id="btn-place" class="game-btn w-16 h-16 rounded-2xl bg-gradient-to-b from-emerald-400 to-green-600 text-white font-extrabold text-xs flex flex-col items-center justify-center border-2 border-white/40">
+                        <span class="text-xl">🧱</span>
+                        <span>놓기</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 하단 블럭/무기 핫바 -->
+        <div class="pointer-events-auto w-full flex justify-center">
+            <div id="hotbar" class="flex items-center gap-1.5 bg-slate-900/75 backdrop-blur-md p-2 rounded-2xl border-2 border-white/20 max-w-full overflow-x-auto no-scrollbar shadow-2xl">
+            </div>
+        </div>
+    </div>
+
+    <!-- 탈것 차고 모달 -->
+    <div id="garage-modal" class="fixed inset-0 bg-slate-900/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border-4 border-amber-400 text-slate-800">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-xl font-extrabold text-amber-600 flex items-center gap-2">
+                    <span>🚗</span> 탈것 차고 (눈앞에 소환!)
+                </h3>
+                <button id="btn-close-garage" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 font-bold text-slate-600">✕</button>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <button data-vehicle="bike" class="spawn-vehicle-btn game-btn bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-300 rounded-2xl p-3 flex flex-col items-center gap-1">
+                    <span class="text-3xl">🚲</span>
+                    <span class="font-extrabold text-sm">자전거</span>
+                </button>
+                <button data-vehicle="motorcycle" class="spawn-vehicle-btn game-btn bg-rose-50 hover:bg-rose-100 border-2 border-rose-300 rounded-2xl p-3 flex flex-col items-center gap-1">
+                    <span class="text-3xl">🏍️</span>
+                    <span class="font-extrabold text-sm">오토바이</span>
+                </button>
+                <button data-vehicle="car" class="spawn-vehicle-btn game-btn bg-sky-50 hover:bg-sky-100 border-2 border-sky-300 rounded-2xl p-3 flex flex-col items-center gap-1">
+                    <span class="text-3xl">🚗</span>
+                    <span class="font-extrabold text-sm">자동차</span>
+                </button>
+                <button data-vehicle="submarine" class="spawn-vehicle-btn game-btn bg-amber-50 hover:bg-amber-100 border-2 border-amber-300 rounded-2xl p-3 flex flex-col items-center gap-1">
+                    <span class="text-3xl">🤿</span>
+                    <span class="font-extrabold text-sm">잠수함</span>
+                </button>
+                <button data-vehicle="subway" class="spawn-vehicle-btn game-btn bg-teal-50 hover:bg-teal-100 border-2 border-teal-300 rounded-2xl p-3 flex flex-col items-center gap-1 col-span-2 sm:col-span-2">
+                    <span class="text-3xl">🚇</span>
+                    <span class="font-extrabold text-sm">지하철 (선로 위/눈앞)</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 초기화 확인 모달 -->
+    <div id="reset-modal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border-4 border-rose-400 text-slate-800 text-center">
+            <div class="text-4xl mb-2">🔄</div>
+            <h3 class="text-xl font-extrabold text-slate-800 mb-2">현재 슬롯을 초기화할까요?</h3>
+            <p class="text-sm text-slate-600 mb-5">지금 플레이 중인 세이브의 건물들이 사라지고 새 땅으로 시작해요.</p>
+            <div class="flex gap-3">
+                <button id="btn-cancel-reset" class="game-btn flex-1 py-3 rounded-2xl bg-slate-200 text-slate-700 font-extrabold">취소</button>
+                <button id="btn-confirm-reset" class="game-btn flex-1 py-3 rounded-2xl bg-gradient-to-b from-rose-400 to-red-600 text-white font-extrabold">새로 시작</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 시작 메뉴 & 멀티 세이브 슬롯 선택 모달 -->
+    <div id="save-modal" class="fixed inset-0 bg-slate-900/80 backdrop-blur-md z-50 flex items-center justify-center p-3 sm:p-4">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-4 border-emerald-400 text-slate-800 max-h-[92vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-2">
+                <h2 id="save-modal-title" class="text-xl sm:text-2xl font-extrabold text-emerald-600 flex items-center gap-2">
+                    <span>🧱</span> 우리만의 3D 블럭 월드
+                </h2>
+                <button id="btn-close-save-modal" class="hidden w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 font-bold text-slate-600">✕</button>
+            </div>
+            <p id="save-modal-desc" class="text-xs sm:text-sm text-slate-600 mb-4">
+                새 게임을 시작하거나 저장해 둔 세이브 파일을 선택해 이어서 놀아보세요!
+            </p>
+
+            <!-- 새 월드 이름 입력 + 새 게임 시작 -->
+            <div class="bg-emerald-50 border-2 border-emerald-200 rounded-2xl p-3 mb-4">
+                <div class="text-xs font-extrabold text-emerald-700 mb-1.5">✨ 새 게임 만들기 (빈 슬롯에 바로 시작!)</div>
+                <div class="flex gap-2">
+                    <input id="new-world-name" type="text" maxlength="16" placeholder="월드 이름 (예: 공룡 마을, 지하철 도시)" class="flex-1 px-3 py-2 rounded-xl border-2 border-emerald-300 text-sm font-bold text-slate-800 focus:outline-none focus:border-emerald-500 bg-white">
+                    <button id="btn-new-game-quick" class="game-btn px-4 py-2 rounded-xl bg-gradient-to-b from-emerald-400 to-green-600 text-white font-extrabold text-xs sm:text-sm whitespace-nowrap">
+                        🌱 새 게임
+                    </button>
+                </div>
+            </div>
+
+            <!-- 4개 세이브 슬롯 리스트 -->
+            <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-extrabold text-slate-500">📁 세이브 파일 목록 (최대 4개 저장)</span>
+                <button id="btn-save-current-now" class="hidden text-xs px-3 py-1 rounded-full bg-blue-500 text-white font-extrabold shadow">
+                    💾 현재 슬롯 바로 저장
+                </button>
+            </div>
+            <div id="save-slots-list" class="space-y-2.5">
+            </div>
+        </div>
+    </div>
+
+    <!-- 도움말 모달 -->
+    <div id="help-modal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border-4 border-emerald-400 text-slate-800 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-xl font-extrabold text-emerald-600 flex items-center gap-2">
+                    <span>🚇</span> 게임 조작 & 기능 안내
+                </h2>
+                <button id="btn-close-help-x" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 font-bold text-slate-600">✕</button>
+            </div>
+            <ul class="space-y-2 text-xs sm:text-sm font-medium text-slate-700 mb-5">
+                <li class="flex items-start gap-2 bg-emerald-50 p-2.5 rounded-xl">
+                    <span class="text-lg">🕹️</span>
+                    <span><b>이동 & 시점:</b> 왼쪽 조이스틱으로 이동하고, 화면 빈 곳을 드래그해서 둘러보세요! (키보드 WASD / 방향키 / 스페이스바도 가능)</span>
+                </li>
+                <li class="flex items-start gap-2 bg-teal-50 p-2.5 rounded-xl">
+                    <span class="text-lg">🚇</span>
+                    <span><b>지하철 10개 역 & 스크린도어:</b> 위쪽 <b>🚇 지하철역</b> 버튼을 누르면 지하 1번역으로 가요! 열차가 역에 멈추면 유리 스크린도어가 초록불과 함께 스르륵 열려요.</span>
+                </li>
+                <li class="flex items-start gap-2 bg-amber-50 p-2.5 rounded-xl">
+                    <span class="text-lg">⚔️</span>
+                    <span><b>네더라이트 검 & NPC:</b> <b>🛡️ 평화 / ⚔️ 전투</b> 버튼으로 난이도를 바꿀 수 있어요. 바퀴벌레는 먼저 때릴 때만 반격해요!</span>
+                </li>
+                <li class="flex items-start gap-2 bg-sky-50 p-2.5 rounded-xl">
+                    <span class="text-lg">💾</span>
+                    <span><b>멀티 세이브 4개:</b> 위쪽 <b>💾</b> 버튼으로 여러 개의 월드를 따로 저장하고 언제든 갈아탈 수 있어요!</span>
+                </li>
+            </ul>
+            <button id="btn-close-help" class="game-btn w-full py-3.5 rounded-2xl bg-gradient-to-b from-emerald-400 to-green-600 text-white font-extrabold text-lg">
+                👍 확인!
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ==========================================================
+         * 우리만의 3D 블럭 월드 - 통합 완성판
+         * - 61x61 3D 월드 + 18종 블럭/무기(네더라이트 검, 문, 물, TNT 등)
+         * - 지하철 10개 역 순환선 (역 간격 36칸, 총 둘레 360칸) + 자동 스크린도어
+         * - 주민 / 좀비 / 바퀴벌레 NPC + 평화/전투 모드 + HP 자동회복
+         * - 5종 탈것 (자전거, 오토바이, 자동차, 잠수함, 지하철)
+         * - 멀티 세이브 슬롯 4개 (시작 메뉴 + 안전한 메모리/로컬 폴백)
+         * ==========================================================
+         */
+
+        const MAP_HALF = 30;
+        const SUBWAY_RING = 45;                               // 순환선 반경 45 (한 변 90칸, 총 둘레 360칸)
+        const SUBWAY_CENTER_Z = -23;                          // 남쪽 선로 z = +22 (입구 계단 바로 연결)
+        const SUBWAY_SOUTH_Z = SUBWAY_CENTER_Z + SUBWAY_RING; // +22
+        const SUBWAY_NORTH_Z = SUBWAY_CENTER_Z - SUBWAY_RING; // -68
+        const SUBWAY_PERIMETER = SUBWAY_RING * 8;             // 360 (역 간격 36칸)
+        const SUBWAY_FLOOR_Y = -6.5;
+
+        // 10개 지하철 역 정의
+        const SUBWAY_STATIONS = [
+            { num: 1,  name: '중앙역',   color: '#10b981', s: 45,  x: 0,   z: 22,  wallSide: 'S' },
+            { num: 2,  name: '공원역',   color: '#22c55e', s: 81,  x: 36,  z: 22,  wallSide: 'S' },
+            { num: 3,  name: '연못역',   color: '#0ea5e9', s: 117, x: 45,  z: -5,  wallSide: 'E' },
+            { num: 4,  name: '놀이터역', color: '#f59e0b', s: 153, x: 45,  z: -41, wallSide: 'E' },
+            { num: 5,  name: '숲속역',   color: '#16a34a', s: 189, x: 36,  z: -68, wallSide: 'N' },
+            { num: 6,  name: '별빛역',   color: '#6366f1', s: 225, x: 0,   z: -68, wallSide: 'N' },
+            { num: 7,  name: '동물원역', color: '#f97316', s: 261, x: -36, z: -68, wallSide: 'N' },
+            { num: 8,  name: '사탕역',   color: '#ec4899', s: 297, x: -45, z: -41, wallSide: 'W' },
+            { num: 9,  name: '로봇역',   color: '#3b82f6', s: 333, x: -45, z: -5,  wallSide: 'W' },
+            { num: 10, name: '무지개역', color: '#a855f7', s: 9,   x: -36, z: 22,  wallSide: 'S' }
+        ];
+
+        // 블럭 & 무기 카탈로그
+        const BLOCK_TYPES = [
+            { id: 'netherite_sword', name: '네더검',   icon: '⚔️', color: '#4c1d95', isWeapon: true },
+            { id: 'grass',           name: '잔디',     icon: '🌿', color: '#4ade80' },
+            { id: 'dirt',            name: '흙',       icon: '🟫', color: '#92400e' },
+            { id: 'stone',           name: '돌',       icon: '🪨', color: '#94a3b8' },
+            { id: 'wood',            name: '나무판자', icon: '🪵', color: '#d97706' },
+            { id: 'concrete',        name: '콘크리트', icon: '⬜', color: '#e2e8f0' },
+            { id: 'glass',           name: '유리',     icon: '🪟', color: '#bae6fd', transparent: true },
+            { id: 'obsidian',        name: '흑요석',   icon: '🟪', color: '#1e1b4b', blastProof: true },
+            { id: 'brick',           name: '벽돌',     icon: '🧱', color: '#dc2626' },
+            { id: 'red_concrete',    name: '빨강',     icon: '🔴', color: '#ef4444' },
+            { id: 'blue_concrete',   name: '파랑',     icon: '🔵', color: '#3b82f6' },
+            { id: 'yellow_concrete', name: '노랑',     icon: '🟡', color: '#facc15' },
+            { id: 'water',           name: '물',       icon: '💧', color: '#0ea5e9', isWater: true },
+            { id: 'door',            name: '문',       icon: '🚪', color: '#b45309', isDoor: true },
+            { id: 'bed',             name: '침대',     icon: '🛏️', color: '#ef4444', isBed: true },
+            { id: 'glowstone',       name: '조명',     icon: '💡', color: '#fef08a', isLight: true },
+            { id: 'ladder',          name: '사다리',   icon: '🪜', color: '#ca8a04', isLadder: true },
+            { id: 'stairs',          name: '계단',     icon: '📐', color: '#d97706', isStairs: true },
+            { id: 'tnt',             name: 'TNT',      icon: '💥', color: '#dc2626', isTNT: true },
+            { id: 'rail',            name: '선로',     icon: '🛤️', color: '#64748b', isRail: true }
+        ];
+
+        const VEHICLE_CONFIG = {
+            bike:       { name: '🚲 자전거',   maxSpeed: 8.5,  seatY: 1.35, color: 0x10b981, horn: 'horn_bike' },
+            motorcycle: { name: '🏍️ 오토바이', maxSpeed: 13.5, seatY: 1.4,  color: 0xef4444, horn: 'horn_moto' },
+            car:        { name: '🚗 자동차',   maxSpeed: 12.0, seatY: 1.5,  color: 0x3b82f6, horn: 'horn_car' },
+            submarine:  { name: '🤿 잠수함',   maxSpeed: 8.0,  seatY: 1.5,  color: 0xfacc15, horn: 'horn_sub', waterCapable: true },
+            subway:     { name: '🚇 지하철',   maxSpeed: 16.0, seatY: 1.9,  color: 0x14b8a6, horn: 'horn_subway' }
+        };
+
+        // 전역 게임 상태
+        let scene, camera, renderer, sunLight, hemiLight, raycaster;
+        let swordGroup = null;
+        let swordSwingTime = 0;
+
+        const blockMaterials = {};
+        const worldBlocks = new Map();
+        const blockLights = new Map();
+        const initialTerrainKeys = new Set();
+        const userAddedBlocks = new Map();
+        const userRemovedKeys = new Set();
+        const waterFlowQueue = [];
+        const activeTNTs = [];
+        const explosionParticles = [];
+        const npcs = [];
+        const vehicles = [];
+        const subwayScreenDoors = [];
+
+        let selectedBlockId = 'netherite_sword';
+        let isNight = false;
+        let isCombatMode = false; // 기본 평화 모드로 시작 (아이들 친화적)
+        let currentVehicle = null;
+        let subwayAutoDrive = false;
+        let lastAnnouncedStation = -1;
+        let npcSpawnTimer = 0;
+        let waterTickTimer = 0;
+
+        // 세이브 관리
+        const LEGACY_SAVE_KEY = 'kids_3d_block_world_v5';
+        const MULTI_SAVE_KEY = 'kids_3d_block_world_slots_v6';
+        const MAX_SAVE_SLOTS = 4;
+        let memorySaveSlots = {}; // localStorage 차단 시 안전 폴백
+        let currentSlotId = 'slot_1';
+        let currentWorldName = '우리집 월드 1';
+        let gameStarted = false;
+        let pendingDeleteSlotId = null;
+        let saveDebounceTimer = null;
+
+        // 플레이어 상태
+        const player = {
+            pos: new THREE.Vector3(0, 2.0, 5),
+            vel: new THREE.Vector3(0, 0, 0),
+            yaw: 0,
+            pitch: -0.15,
+            radius: 0.34,
+            height: 1.7,
+            eyeHeight: 1.52,
+            onGround: false,
+            flyMode: false,
+            inWater: false,
+            headInWater: false,
+            isUnderground: false,
+            hp: 100,
+            maxHp: 100,
+            regenTimer: 0,
+            invulnTimer: 0
+        };
+
+        // 입력 상태
+        const input = {
+            moveX: 0,
+            moveY: 0,
+            jump: false,
+            down: false,
+            keys: {}
+        };
+
+        // 컨텍스트 상호작용 대상
+        let currentContextTarget = null;
+
+        // 오디오 (Tone.js - 완전 안전 래핑)
+        let audioReady = false;
+        let synth = null;
+        function initAudio() {
+            if (audioReady) return;
+            try {
+                if (typeof Tone !== 'undefined') {
+                    Tone.start().catch(() => {});
+                    synth = new Tone.PolySynth(Tone.Synth, {
+                        oscillator: { type: 'triangle' },
+                        envelope: { attack: 0.01, decay: 0.12, sustain: 0.08, release: 0.2 }
+                    }).toDestination();
+                    synth.volume.value = -10;
+                    audioReady = true;
+                }
+            } catch (e) {
+                audioReady = false;
+            }
+        }
+
+        function playSound(type) {
+            if (!audioReady || !synth) return;
+            try {
+                const now = Tone.now();
+                if (type === 'place') {
+                    synth.triggerAttackRelease('C5', '32n', now);
+                } else if (type === 'break') {
+                    synth.triggerAttackRelease('G3', '32n', now);
+                } else if (type === 'select') {
+                    synth.triggerAttackRelease('E5', '64n', now);
+                } else if (type === 'swing') {
+                    synth.triggerAttackRelease('A4', '32n', now);
+                } else if (type === 'hit') {
+                    synth.triggerAttackRelease('D4', '16n', now);
+                } else if (type === 'hurt') {
+                    synth.triggerAttackRelease('C3', '16n', now);
+                } else if (type === 'heal') {
+                    synth.triggerAttackRelease('C5', '16n', now);
+                    synth.triggerAttackRelease('E5', '16n', now + 0.09);
+                    synth.triggerAttackRelease('G5', '8n', now + 0.18);
+                } else if (type === 'door') {
+                    synth.triggerAttackRelease('B3', '32n', now);
+                    synth.triggerAttackRelease('E4', '32n', now + 0.07);
+                } else if (type === 'horn_bike') {
+                    synth.triggerAttackRelease('E6', '32n', now);
+                    synth.triggerAttackRelease('E6', '32n', now + 0.09);
+                } else if (type === 'horn_moto') {
+                    synth.triggerAttackRelease('D3', '8n', now);
+                } else if (type === 'horn_car') {
+                    synth.triggerAttackRelease(['F4', 'A4'], '8n', now);
+                } else if (type === 'horn_sub') {
+                    synth.triggerAttackRelease('B5', '4n', now);
+                } else if (type === 'horn_subway') {
+                    synth.triggerAttackRelease('E5', '16n', now);
+                    synth.triggerAttackRelease('C5', '16n', now + 0.14);
+                    synth.triggerAttackRelease('G4', '8n', now + 0.28);
+                } else if (type === 'screen_door') {
+                    synth.triggerAttackRelease('G5', '32n', now);
+                    synth.triggerAttackRelease('C6', '16n', now + 0.12);
+                } else if (type === 'explode') {
+                    synth.triggerAttackRelease(['C2', 'F2', 'G2'], '4n', now);
+                }
+            } catch (e) {}
+        }
+
+        // 토스트 메시지
+        let toastTimer = null;
+        function showToast(msg) {
+            const el = document.getElementById('toast-msg');
+            if (!el) return;
+            el.textContent = msg;
+            el.style.opacity = '1';
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => { el.style.opacity = '0'; }, 2800);
+        }
+
+        // --- 1. Three.js 초기화 & 도트 텍스처 생성 ---
+        function initThree() {
+            const canvas = document.getElementById('game-canvas');
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x7dd3fc);
+            scene.fog = new THREE.Fog(0x7dd3fc, 38, 105);
+
+            camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 180);
+            scene.add(camera);
+
+            renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+            hemiLight = new THREE.HemisphereLight(0xffffff, 0x475569, 0.78);
+            scene.add(hemiLight);
+
+            sunLight = new THREE.DirectionalLight(0xfffbeb, 0.85);
+            sunLight.position.set(35, 60, 25);
+            scene.add(sunLight);
+
+            raycaster = new THREE.Raycaster();
+            raycaster.far = 7.5;
+
+            buildClouds();
+            buildFirstPersonSword();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        function buildClouds() {
+            const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
+            for (let i = 0; i < 16; i++) {
+                const c = new THREE.Mesh(
+                    new THREE.BoxGeometry(5 + Math.random() * 6, 1.2, 3 + Math.random() * 4),
+                    cloudMat
+                );
+                c.position.set((Math.random() - 0.5) * 110, 22 + Math.random() * 6, (Math.random() - 0.5) * 110);
+                scene.add(c);
+            }
+        }
+
+        function buildFirstPersonSword() {
+            swordGroup = new THREE.Group();
+            const bladeMat = new THREE.MeshLambertMaterial({ color: 0x3b2f4a });
+            const edgeMat = new THREE.MeshLambertMaterial({ color: 0x7c3aed });
+            const guardMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+            const handleMat = new THREE.MeshLambertMaterial({ color: 0x573b22 });
+
+            const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.56, 0.03), bladeMat);
+            blade.position.set(0, 0.28, 0);
+            const edge = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.52, 0.015), edgeMat);
+            edge.position.set(0, 0.28, 0);
+            const guard = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.05, 0.06), guardMat);
+            guard.position.set(0, 0, 0);
+            const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.18, 0.05), handleMat);
+            handle.position.set(0, -0.1, 0);
+
+            swordGroup.add(blade, edge, guard, handle);
+            swordGroup.position.set(0.42, -0.34, -0.62);
+            swordGroup.rotation.set(-0.25, -0.35, 0.15);
+            camera.add(swordGroup);
+        }
+
+        function createPixelTexture(baseColor, accentColor, pattern = 'noise') {
+            const c = document.createElement('canvas');
+            c.width = 32; c.height = 32;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = baseColor;
+            ctx.fillRect(0, 0, 32, 32);
+
+            if (pattern === 'noise') {
+                for (let y = 0; y < 32; y += 4) {
+                    for (let x = 0; x < 32; x += 4) {
+                        if (Math.random() > 0.55) {
+                            ctx.fillStyle = accentColor;
+                            ctx.globalAlpha = 0.28;
+                            ctx.fillRect(x, y, 4, 4);
+                        }
+                    }
+                }
+                ctx.globalAlpha = 1;
+            } else if (pattern === 'brick') {
+                ctx.fillStyle = '#e2e8f0';
+                for (let y = 0; y < 32; y += 8) ctx.fillRect(0, y, 32, 2);
+                for (let y = 0; y < 32; y += 8) {
+                    const off = (y / 8) % 2 === 0 ? 0 : 8;
+                    for (let x = off; x < 32; x += 16) ctx.fillRect(x, y, 2, 8);
+                }
+            } else if (pattern === 'wood') {
+                ctx.fillStyle = accentColor;
+                for (let y = 0; y < 32; y += 8) ctx.fillRect(0, y, 32, 2);
+                ctx.fillRect(14, 0, 2, 8);
+                ctx.fillRect(6, 8, 2, 8);
+                ctx.fillRect(22, 16, 2, 8);
+                ctx.fillRect(10, 24, 2, 8);
+            } else if (pattern === 'glass') {
+                ctx.clearRect(0, 0, 32, 32);
+                ctx.fillStyle = 'rgba(186, 230, 253, 0.32)';
+                ctx.fillRect(0, 0, 32, 32);
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(1.5, 1.5, 29, 29);
+                ctx.fillStyle = 'rgba(255,255,255,0.65)';
+                ctx.fillRect(6, 6, 4, 4);
+                ctx.fillRect(10, 10, 3, 3);
+            } else if (pattern === 'tnt') {
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 10, 32, 12);
+                ctx.fillStyle = '#0f172a';
+                ctx.font = 'bold 10px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('TNT', 16, 20);
+            } else if (pattern === 'glow') {
+                ctx.fillStyle = '#facc15';
+                for (let i = 0; i < 18; i++) {
+                    ctx.fillRect(Math.floor(Math.random() * 7) * 4, Math.floor(Math.random() * 7) * 4, 4, 4);
+                }
+                ctx.strokeStyle = '#fef08a';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(1, 1, 30, 30);
+            }
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.magFilter = THREE.NearestFilter;
+            tex.minFilter = THREE.NearestFilter;
+            return tex;
+        }
+
+        function buildBlockMaterials() {
+            const grassTop = new THREE.MeshLambertMaterial({ map: createPixelTexture('#4ade80', '#16a34a', 'noise') });
+            const grassSide = new THREE.MeshLambertMaterial({ map: createPixelTexture('#854d0e', '#4ade80', 'noise') });
+            const dirtMat = new THREE.MeshLambertMaterial({ map: createPixelTexture('#92400e', '#78350f', 'noise') });
+            blockMaterials.grass = [grassSide, grassSide, grassTop, dirtMat, grassSide, grassSide];
+            blockMaterials.dirt = dirtMat;
+            blockMaterials.stone = new THREE.MeshLambertMaterial({ map: createPixelTexture('#94a3b8', '#64748b', 'noise') });
+            blockMaterials.wood = new THREE.MeshLambertMaterial({ map: createPixelTexture('#d97706', '#92400e', 'wood') });
+            blockMaterials.concrete = new THREE.MeshLambertMaterial({ map: createPixelTexture('#f1f5f9', '#cbd5e1', 'noise') });
+            blockMaterials.glass = new THREE.MeshLambertMaterial({
+                map: createPixelTexture('#bae6fd', '#ffffff', 'glass'),
+                transparent: true, opacity: 0.72
+            });
+            blockMaterials.obsidian = new THREE.MeshLambertMaterial({ map: createPixelTexture('#1e1b4b', '#6d28d9', 'noise') });
+            blockMaterials.brick = new THREE.MeshLambertMaterial({ map: createPixelTexture('#dc2626', '#991b1b', 'brick') });
+            blockMaterials.red_concrete = new THREE.MeshLambertMaterial({ map: createPixelTexture('#ef4444', '#b91c1c', 'noise') });
+            blockMaterials.blue_concrete = new THREE.MeshLambertMaterial({ map: createPixelTexture('#3b82f6', '#1d4ed8', 'noise') });
+            blockMaterials.yellow_concrete = new THREE.MeshLambertMaterial({ map: createPixelTexture('#facc15', '#ca8a04', 'noise') });
+            blockMaterials.water = new THREE.MeshLambertMaterial({
+                color: 0x0ea5e9, transparent: true, opacity: 0.62, side: THREE.DoubleSide
+            });
+            blockMaterials.door = new THREE.MeshLambertMaterial({ map: createPixelTexture('#b45309', '#78350f', 'wood') });
+            blockMaterials.bed = new THREE.MeshLambertMaterial({ color: 0xef4444 });
+            blockMaterials.glowstone = new THREE.MeshBasicMaterial({ map: createPixelTexture('#fef08a', '#f59e0b', 'glow') });
+            blockMaterials.ladder = new THREE.MeshLambertMaterial({ color: 0xca8a04 });
+            blockMaterials.stairs = new THREE.MeshLambertMaterial({ map: createPixelTexture('#d97706', '#92400e', 'wood') });
+            blockMaterials.tnt = new THREE.MeshLambertMaterial({ map: createPixelTexture('#dc2626', '#991b1b', 'tnt') });
+            blockMaterials.rail = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
+        }
+
+        // --- 2. 지하철 10개 역, 3D 역명판, 자동 스크린도어 ---
+        function getSubwayPoseAtS(sRaw) {
+            const s = ((sRaw % SUBWAY_PERIMETER) + SUBWAY_PERIMETER) % SUBWAY_PERIMETER;
+            const seg = SUBWAY_RING * 2; // 90
+            const R = SUBWAY_RING;
+            if (s < seg) {
+                return { x: -R + s, z: SUBWAY_SOUTH_Z, yaw: -Math.PI / 2 };
+            } else if (s < seg * 2) {
+                return { x: R, z: SUBWAY_SOUTH_Z - (s - seg), yaw: 0 };
+            } else if (s < seg * 3) {
+                return { x: R - (s - seg * 2), z: SUBWAY_NORTH_Z, yaw: Math.PI / 2 };
+            } else {
+                return { x: -R, z: SUBWAY_NORTH_Z + (s - seg * 3), yaw: Math.PI };
+            }
+        }
+
+        function getNearestStationInfo(x, z) {
+            let bestIdx = 0;
+            let bestDist = Infinity;
+            SUBWAY_STATIONS.forEach((st, i) => {
+                const d = Math.hypot(x - st.x, z - st.z);
+                if (d < bestDist) { bestDist = d; bestIdx = i; }
+            });
+            return {
+                current: SUBWAY_STATIONS[bestIdx],
+                next: SUBWAY_STATIONS[(bestIdx + 1) % SUBWAY_STATIONS.length],
+                dist: bestDist
+            };
+        }
+
+        function createStationSignTexture(st) {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 160;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(0, 0, 512, 160);
+            ctx.fillStyle = st.color;
+            ctx.fillRect(0, 118, 512, 26);
+            ctx.beginPath();
+            ctx.arc(82, 62, 38, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 42px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(String(st.num), 82, 64);
+            ctx.font = 'bold 54px sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText(st.name, 140, 66);
+            return new THREE.CanvasTexture(c);
+        }
+
+        function createEntranceSignTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 128;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#059669';
+            ctx.fillRect(0, 0, 512, 128);
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 8;
+            ctx.strokeRect(8, 8, 496, 112);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 46px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('🚇 지하철 1번 중앙역 입구', 256, 66);
+            return new THREE.CanvasTexture(c);
+        }
+
+        function isInSubwayVoid(rx, ry, rz) {
+            if (ry >= -6 && ry <= -3) {
+                const inSouth = (rz >= SUBWAY_SOUTH_Z - 3 && rz <= SUBWAY_SOUTH_Z + 3 && rx >= -SUBWAY_RING - 3 && rx <= SUBWAY_RING + 3);
+                const inNorth = (rz >= SUBWAY_NORTH_Z - 3 && rz <= SUBWAY_NORTH_Z + 3 && rx >= -SUBWAY_RING - 3 && rx <= SUBWAY_RING + 3);
+                const inEast  = (rx >= SUBWAY_RING - 3 && rx <= SUBWAY_RING + 3 && rz >= SUBWAY_NORTH_Z - 3 && rz <= SUBWAY_SOUTH_Z + 3);
+                const inWest  = (rx >= -SUBWAY_RING - 3 && rx <= -SUBWAY_RING + 3 && rz >= SUBWAY_NORTH_Z - 3 && rz <= SUBWAY_SOUTH_Z + 3);
+                if (inSouth || inNorth || inEast || inWest) return true;
+            }
+            if (rx >= -1 && rx <= 1 && rz >= 13 && rz <= 18) {
+                const minOpenY = 13 - rz;
+                if (ry >= minOpenY) return true;
+            }
+            return false;
+        }
+
+        function buildUndergroundSubwaySystem() {
+            const group = new THREE.Group();
+            const floorMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+            const wallMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
+            const ceilMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+            const lightBarMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+            const safetyLineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+            const trackBedMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+            const railMetalMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
+
+            const sdFrameMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
+            const sdHeaderMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+            const sdGlassMat = new THREE.MeshLambertMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.42, side: THREE.DoubleSide });
+            const sdDoorGlassMat = new THREE.MeshLambertMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.56, side: THREE.DoubleSide });
+
+            const addBox = (w, h, d, x, y, z, mat) => {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+                m.position.set(x, y, z);
+                group.add(m);
+                return m;
+            };
+
+            const R = SUBWAY_RING;
+            const CZ = SUBWAY_CENTER_Z;
+            const fullLen = R * 2 + 7.2;
+            const innerLen = R * 2 - 7.0;
+            const trackLen = R * 2 + 1.2;
+
+            // 남/북 터널
+            [SUBWAY_SOUTH_Z, SUBWAY_NORTH_Z].forEach(zPos => {
+                const isSouth = zPos === SUBWAY_SOUTH_Z;
+                addBox(fullLen, 0.2, 7.2, 0, -6.55, zPos, floorMat);
+                addBox(fullLen, 0.2, 7.2, 0, -2.45, zPos, ceilMat);
+
+                const outZ = isSouth ? zPos + 3.55 : zPos - 3.55;
+                addBox(fullLen, 4.2, 0.2, 0, -4.5, outZ, wallMat);
+
+                const inZ = isSouth ? zPos - 3.55 : zPos + 3.55;
+                if (isSouth) {
+                    addBox(40.0, 4.2, 0.2, -21.5, -4.5, inZ, wallMat);
+                    addBox(40.0, 4.2, 0.2,  21.5, -4.5, inZ, wallMat);
+                } else {
+                    addBox(innerLen, 4.2, 0.2, 0, -4.5, inZ, wallMat);
+                }
+
+                addBox(trackLen, 0.08, 1.4, 0, -6.44, zPos, trackBedMat);
+                addBox(trackLen, 0.1, 0.12, 0, -6.4, zPos - 0.45, railMetalMat);
+                addBox(trackLen, 0.1, 0.12, 0, -6.4, zPos + 0.45, railMetalMat);
+                addBox(R * 2 - 2, 0.05, 0.18, 0, -6.44, zPos + (isSouth ? -1.55 : 1.55), safetyLineMat);
+
+                for (let lx = -R + 3; lx <= R - 3; lx += 8) {
+                    addBox(3.5, 0.1, 0.4, lx, -2.56, zPos, lightBarMat);
+                }
+            });
+
+            // 동/서 터널
+            [-R, R].forEach(xPos => {
+                const isEast = xPos > 0;
+                addBox(7.2, 0.2, fullLen, xPos, -6.55, CZ, floorMat);
+                addBox(7.2, 0.2, fullLen, xPos, -2.45, CZ, ceilMat);
+
+                const outX = isEast ? xPos + 3.55 : xPos - 3.55;
+                addBox(0.2, 4.2, fullLen, outX, -4.5, CZ, wallMat);
+
+                const inX = isEast ? xPos - 3.55 : xPos + 3.55;
+                addBox(0.2, 4.2, innerLen, inX, -4.5, CZ, wallMat);
+
+                addBox(1.4, 0.08, trackLen, xPos, -6.44, CZ, trackBedMat);
+                addBox(0.12, 0.1, trackLen, xPos - 0.45, -6.4, CZ, railMetalMat);
+                addBox(0.12, 0.1, trackLen, xPos + 0.45, -6.4, CZ, railMetalMat);
+                addBox(0.18, 0.05, R * 2 - 2, xPos + (isEast ? -1.55 : 1.55), -6.44, CZ, safetyLineMat);
+
+                for (let lz = SUBWAY_NORTH_Z + 3; lz <= SUBWAY_SOUTH_Z - 3; lz += 8) {
+                    addBox(0.4, 0.1, 3.5, xPos, -2.56, lz, lightBarMat);
+                }
+            });
+
+            // 10개 역 역명판 + 자동 슬라이딩 스크린도어
+            subwayScreenDoors.length = 0;
+            SUBWAY_STATIONS.forEach(st => {
+                const stColorMat = new THREE.MeshLambertMaterial({ color: st.color });
+                const signMat = new THREE.MeshBasicMaterial({ map: createStationSignTexture(st) });
+
+                let sx = st.x, sz = st.z, rotY = 0;
+                let sdX = st.x, sdZ = st.z, sdRotY = 0;
+
+                if (st.wallSide === 'S') {
+                    sz = SUBWAY_SOUTH_Z + 3.25; rotY = Math.PI;
+                    sdZ = SUBWAY_SOUTH_Z - 1.38; sdRotY = 0;
+                } else if (st.wallSide === 'N') {
+                    sz = SUBWAY_NORTH_Z - 3.25; rotY = 0;
+                    sdZ = SUBWAY_NORTH_Z + 1.38; sdRotY = Math.PI;
+                } else if (st.wallSide === 'E') {
+                    sx = R + 3.25; rotY = -Math.PI / 2;
+                    sdX = R - 1.38; sdRotY = Math.PI / 2;
+                } else if (st.wallSide === 'W') {
+                    sx = -R - 3.25; rotY = Math.PI / 2;
+                    sdX = -R + 1.38; sdRotY = -Math.PI / 2;
+                }
+
+                const signMesh = new THREE.Mesh(new THREE.BoxGeometry(5.4, 1.6, 0.16), signMat);
+                signMesh.position.set(sx, -4.1, sz);
+                signMesh.rotation.y = rotY;
+                group.add(signMesh);
+
+                const stripe = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.35, 0.14), stColorMat);
+                stripe.position.set(sx, -5.4, sz);
+                stripe.rotation.y = rotY;
+                group.add(stripe);
+
+                // 자동 스크린도어 조립
+                const sdGroup = new THREE.Group();
+                sdGroup.position.set(sdX, -6.5, sdZ);
+                sdGroup.rotation.y = sdRotY;
+
+                const header = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.45, 0.24), sdHeaderMat);
+                header.position.set(0, 2.52, 0); sdGroup.add(header);
+                const headerStripe = new THREE.Mesh(new THREE.BoxGeometry(10.22, 0.12, 0.26), stColorMat);
+                headerStripe.position.set(0, 2.66, 0); sdGroup.add(headerStripe);
+
+                const ledMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+                const ledBar = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.1, 0.28), ledMat);
+                ledBar.position.set(0, 2.38, 0); sdGroup.add(ledBar);
+
+                [-5.0, -1.85, 1.85, 5.0].forEach(px => {
+                    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.75, 0.2), sdFrameMat);
+                    pillar.position.set(px, 1.37, 0); sdGroup.add(pillar);
+                });
+
+                [-3.42, 3.42].forEach(gx => {
+                    const fixedGlass = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.28, 0.08), sdGlassMat);
+                    fixedGlass.position.set(gx, 1.15, 0); sdGroup.add(fixedGlass);
+                    const kickPlate = new THREE.Mesh(new THREE.BoxGeometry(3.02, 0.22, 0.14), sdFrameMat);
+                    kickPlate.position.set(gx, 0.11, 0); sdGroup.add(kickPlate);
+                });
+
+                const makeSlidingDoor = (initX) => {
+                    const doorGrp = new THREE.Group();
+                    doorGrp.position.set(initX, 1.15, 0.05);
+                    doorGrp.add(new THREE.Mesh(new THREE.BoxGeometry(1.74, 2.24, 0.08), sdDoorGlassMat));
+                    const topB = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.1, 0.11), sdFrameMat);
+                    topB.position.set(0, 1.1, 0); doorGrp.add(topB);
+                    const botB = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.16, 0.11), sdFrameMat);
+                    botB.position.set(0, -1.06, 0); doorGrp.add(botB);
+                    const sticker = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.14, 0.1), safetyLineMat);
+                    sticker.position.set(0, 0.1, 0); doorGrp.add(sticker);
+                    sdGroup.add(doorGrp);
+                    return doorGrp;
+                };
+
+                const doorL = makeSlidingDoor(-0.88);
+                const doorR = makeSlidingDoor(0.88);
+                group.add(sdGroup);
+
+                subwayScreenDoors.push({
+                    station: st,
+                    doorL,
+                    doorR,
+                    ledMat,
+                    openAmount: 0,
+                    isOpen: false
+                });
+
+                const ptLight = new THREE.PointLight(0xffffff, 0.72, 18);
+                ptLight.position.set(st.x, -3.2, st.z);
+                group.add(ptLight);
+            });
+
+            // 지상 지하철 입구 아치 & 계단 난간
+            const archMat = new THREE.MeshLambertMaterial({ color: 0x059669 });
+            addBox(0.4, 3.6, 0.4, -1.7, 2.3, 12.6, archMat);
+            addBox(0.4, 3.6, 0.4,  1.7, 2.3, 12.6, archMat);
+            addBox(3.8, 0.4, 0.4,  0.0, 4.0, 12.6, archMat);
+
+            const eSign = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.95, 0.18), new THREE.MeshBasicMaterial({ map: createEntranceSignTexture() }));
+            eSign.position.set(0, 3.55, 12.6);
+            group.add(eSign);
+
+            addBox(0.25, 6.5, 6.2, -1.65, -2.6, 15.5, wallMat);
+            addBox(0.25, 6.5, 6.2,  1.65, -2.6, 15.5, wallMat);
+
+            scene.add(group);
+        }
+
+        function updateSubwayScreenDoors(dt) {
+            for (const sd of subwayScreenDoors) {
+                const st = sd.station;
+                let shouldOpen = false;
+                for (const v of vehicles) {
+                    if (v.type === 'subway' && v.onUndergroundLoop) {
+                        const dist = Math.hypot(v.pos.x - st.x, v.pos.z - st.z);
+                        if (dist < 3.6 && Math.abs(v.speed) < 3.2) {
+                            shouldOpen = true;
+                            break;
+                        }
+                    }
+                }
+                if (shouldOpen && !sd.isOpen) {
+                    sd.isOpen = true;
+                    sd.ledMat.color.setHex(0x22c55e);
+                    if (Math.hypot(player.pos.x - st.x, player.pos.z - st.z) < 12) playSound('screen_door');
+                } else if (!shouldOpen && sd.isOpen) {
+                    sd.isOpen = false;
+                    sd.ledMat.color.setHex(0xef4444);
+                }
+                const target = shouldOpen ? 1 : 0;
+                sd.openAmount += (target - sd.openAmount) * Math.min(1, dt * 3.8);
+                sd.doorL.position.x = -0.88 - sd.openAmount * 1.65;
+                sd.doorR.position.x =  0.88 + sd.openAmount * 1.65;
+            }
+        }
+
+        // --- 3. 블럭 생성 / 제거 / 물리 ---
+        function blockKey(x, y, z) { return `${x},${y},${z}`; }
+
+        function addBlock(x, y, z, typeId, options = {}) {
+            const { isInitial = false, facing = 0, isOpen = false, waterLevel = 4, noFlow = false } = options;
+            const key = blockKey(x, y, z);
+            if (worldBlocks.has(key)) return;
+
+            let mesh = null;
+            let root = null;
+
+            if (typeId === 'door') {
+                const topKey = blockKey(x, y + 1, z);
+                if (worldBlocks.has(topKey)) return;
+                root = new THREE.Group();
+                root.position.set(x, y - 0.5, z);
+                root.rotation.y = facing * (Math.PI / 2);
+
+                const pivot = new THREE.Group();
+                pivot.position.set(-0.45, 0, 0);
+                pivot.rotation.y = isOpen ? Math.PI / 2 : 0;
+
+                const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.96, 0.14), blockMaterials.door);
+                doorPanel.position.set(0.45, 0.98, 0);
+                const knob = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.2), new THREE.MeshLambertMaterial({ color: 0xfacc15 }));
+                knob.position.set(0.76, 0.95, 0);
+                pivot.add(doorPanel, knob);
+                root.add(pivot);
+                scene.add(root);
+
+                const entryBase = { typeId, x, y, z, root, pivot, mesh: doorPanel, facing, isOpen, isDoorPart: true };
+                doorPanel.userData = { blockKey: key, isBlock: true };
+                worldBlocks.set(key, entryBase);
+                worldBlocks.set(topKey, { ...entryBase, y: y + 1, baseKey: key });
+
+                if (!isInitial) {
+                    userAddedBlocks.set(key, { typeId, facing, isOpen });
+                    userRemovedKeys.delete(key);
+                    scheduleAutoSave();
+                } else {
+                    initialTerrainKeys.add(key);
+                    initialTerrainKeys.add(topKey);
+                }
+                return;
+            } else if (typeId === 'water') {
+                const h = Math.max(0.25, (waterLevel / 4) * 0.92);
+                mesh = new THREE.Mesh(new THREE.BoxGeometry(1, h, 1), blockMaterials.water);
+                mesh.position.set(x, y - (1 - h) / 2, z);
+                mesh.userData = { blockKey: key, isBlock: true, isWater: true };
+                scene.add(mesh);
+                worldBlocks.set(key, { typeId, x, y, z, mesh, waterLevel });
+                if (!noFlow && waterLevel > 1) waterFlowQueue.push({ x, y, z, level: waterLevel });
+            } else if (typeId === 'bed') {
+                root = new THREE.Group();
+                root.position.set(x, y, z);
+                const base = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.36, 0.96), blockMaterials.wood);
+                base.position.set(0, -0.32, 0);
+                const blanket = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.24, 0.65), blockMaterials.bed);
+                blanket.position.set(0, -0.04, 0.14);
+                const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.18, 0.26), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+                pillow.position.set(0, -0.02, -0.32);
+                root.add(base, blanket, pillow);
+                scene.add(root);
+                blanket.userData = base.userData = pillow.userData = { blockKey: key, isBlock: true };
+                worldBlocks.set(key, { typeId, x, y, z, root, mesh: base });
+            } else if (typeId === 'ladder') {
+                root = new THREE.Group();
+                root.position.set(x, y, z);
+                const postL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1, 0.1), blockMaterials.ladder);
+                postL.position.set(-0.35, 0, -0.4);
+                const postR = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1, 0.1), blockMaterials.ladder);
+                postR.position.set(0.35, 0, -0.4);
+                root.add(postL, postR);
+                for (let ry = -0.35; ry <= 0.35; ry += 0.23) {
+                    const rung = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.08, 0.08), blockMaterials.ladder);
+                    rung.position.set(0, ry, -0.4);
+                    rung.userData = { blockKey: key, isBlock: true };
+                    root.add(rung);
+                }
+                postL.userData = postR.userData = { blockKey: key, isBlock: true };
+                scene.add(root);
+                worldBlocks.set(key, { typeId, x, y, z, root, mesh: postL });
+            } else if (typeId === 'stairs') {
+                root = new THREE.Group();
+                root.position.set(x, y, z);
+                root.rotation.y = facing * (Math.PI / 2);
+                const step1 = new THREE.Mesh(new THREE.BoxGeometry(1, 0.5, 1), blockMaterials.stairs);
+                step1.position.set(0, -0.25, 0);
+                const step2 = new THREE.Mesh(new THREE.BoxGeometry(1, 0.5, 0.5), blockMaterials.stairs);
+                step2.position.set(0, 0.25, -0.25);
+                step1.userData = step2.userData = { blockKey: key, isBlock: true };
+                root.add(step1, step2);
+                scene.add(root);
+                worldBlocks.set(key, { typeId, x, y, z, root, mesh: step1, facing });
+            } else if (typeId === 'rail') {
+                root = new THREE.Group();
+                root.position.set(x, y - 0.45, z);
+                const r1 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 1), blockMaterials.rail);
+                r1.position.set(-0.32, 0, 0);
+                const r2 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 1), blockMaterials.rail);
+                r2.position.set(0.32, 0, 0);
+                const tie = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.05, 0.16), blockMaterials.wood);
+                r1.userData = r2.userData = tie.userData = { blockKey: key, isBlock: true };
+                root.add(r1, r2, tie);
+                scene.add(root);
+                worldBlocks.set(key, { typeId, x, y, z, root, mesh: tie });
+            } else {
+                const mat = blockMaterials[typeId] || blockMaterials.stone;
+                mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
+                mesh.position.set(x, y, z);
+                mesh.userData = { blockKey: key, isBlock: true };
+                scene.add(mesh);
+                worldBlocks.set(key, { typeId, x, y, z, mesh });
+
+                if (typeId === 'glowstone' && blockLights.size < 16) {
+                    const pl = new THREE.PointLight(0xfef08a, 1.0, 12);
+                    pl.position.set(x, y, z);
+                    scene.add(pl);
+                    blockLights.set(key, pl);
+                }
+            }
+
+            if (isInitial) {
+                initialTerrainKeys.add(key);
+            } else {
+                userAddedBlocks.set(key, { typeId, facing, isOpen, waterLevel });
+                userRemovedKeys.delete(key);
+                scheduleAutoSave();
+            }
+        }
+
+        function removeBlock(x, y, z, options = {}) {
+            const { silent = false } = options;
+            const key = blockKey(x, y, z);
+            const entry = worldBlocks.get(key);
+            if (!entry) return;
+
+            if (entry.typeId === 'door') {
+                const bKey = entry.baseKey || key;
+                const base = worldBlocks.get(bKey);
+                if (base) {
+                    if (base.root) scene.remove(base.root);
+                    worldBlocks.delete(bKey);
+                    worldBlocks.delete(blockKey(base.x, base.y + 1, base.z));
+                    userAddedBlocks.delete(bKey);
+                    if (initialTerrainKeys.has(bKey)) userRemovedKeys.add(bKey);
+                }
+            } else {
+                if (entry.root) scene.remove(entry.root);
+                else if (entry.mesh) scene.remove(entry.mesh);
+                worldBlocks.delete(key);
+                if (blockLights.has(key)) {
+                    scene.remove(blockLights.get(key));
+                    blockLights.delete(key);
+                }
+                userAddedBlocks.delete(key);
+                if (initialTerrainKeys.has(key)) userRemovedKeys.add(key);
+            }
+
+            if (!silent) {
+                playSound('break');
+                scheduleAutoSave();
+            }
+        }
+
+        function toggleDoor(key) {
+            const entry = worldBlocks.get(key);
+            if (!entry || entry.typeId !== 'door') return;
+            const bKey = entry.baseKey || key;
+            const base = worldBlocks.get(bKey);
+            if (!base) return;
+            base.isOpen = !base.isOpen;
+            const top = worldBlocks.get(blockKey(base.x, base.y + 1, base.z));
+            if (top) top.isOpen = base.isOpen;
+            if (base.pivot) base.pivot.rotation.y = base.isOpen ? Math.PI / 2 : 0;
+            playSound('door');
+            if (userAddedBlocks.has(bKey)) {
+                userAddedBlocks.get(bKey).isOpen = base.isOpen;
+                scheduleAutoSave();
+            }
+        }
+
+        function isSolidAt(x, y, z) {
+            const rx = Math.round(x), ry = Math.round(y), rz = Math.round(z);
+            if (ry <= -7) return true;
+            if (ry < 0 && !isInSubwayVoid(rx, ry, rz)) {
+                const entry = worldBlocks.get(blockKey(rx, ry, rz));
+                if (entry && entry.typeId === 'water') return false;
+                // 연못 구역(x: 6..13, z: -12..-5, y: -3..-1)은 물/빈공간 허용
+                if (rx >= 6 && rx <= 13 && rz >= -12 && rz <= -5 && ry >= -3) {
+                    return !!entry && entry.typeId !== 'water' && entry.typeId !== 'ladder';
+                }
+                return true;
+            }
+            const entry = worldBlocks.get(blockKey(rx, ry, rz));
+            if (!entry) return false;
+            if (entry.typeId === 'water' || entry.typeId === 'ladder' || entry.typeId === 'rail') return false;
+            if (entry.typeId === 'door' && entry.isOpen) return false;
+            return true;
+        }
+
+        function isWaterAt(x, y, z) {
+            const entry = worldBlocks.get(blockKey(Math.round(x), Math.round(y), Math.round(z)));
+            return !!(entry && entry.typeId === 'water');
+        }
+
+        function isLadderAt(x, y, z) {
+            const entry = worldBlocks.get(blockKey(Math.round(x), Math.round(y), Math.round(z)));
+            return !!(entry && entry.typeId === 'ladder');
+        }
+
+        // --- 4. 초기 월드 생성 (61x61 잔디 + 연못 + 나무 + 지하철 입구 계단) ---
+        function generateInitialWorld() {
+            // 기본 잔디 평지 (연못과 지하철 입구 제외)
+            for (let x = -MAP_HALF; x <= MAP_HALF; x++) {
+                for (let z = -MAP_HALF; z <= MAP_HALF; z++) {
+                    // 지하철 입구 계단 통로 (x: -1..1, z: 13..18)
+                    if (x >= -1 && x <= 1 && z >= 13 && z <= 18) continue;
+                    // 체험 연못 (x: 6..13, z: -12..-5)
+                    if (x >= 6 && x <= 13 && z >= -12 && z <= -5) {
+                        addBlock(x, -4, z, 'stone', { isInitial: true });
+                        for (let wy = -3; wy <= 0; wy++) {
+                            addBlock(x, wy, z, 'water', { isInitial: true, waterLevel: 4, noFlow: true });
+                        }
+                        continue;
+                    }
+                    addBlock(x, 0, z, 'grass', { isInitial: true });
+                }
+            }
+
+            // 연못 탈출용 사다리
+            for (let ly = -3; ly <= 0; ly++) {
+                removeBlock(6, ly, -8, { silent: true });
+                addBlock(6, ly, -8, 'ladder', { isInitial: true });
+            }
+
+            // 지하철 입구 계단 (z=13..18 -> y=0..-5)
+            for (let step = 0; step < 6; step++) {
+                const sz = 13 + step;
+                const sy = -step;
+                for (let sx = -1; sx <= 1; sx++) {
+                    addBlock(sx, sy - 1, sz, 'stone', { isInitial: true });
+                }
+            }
+
+            // 샘플 문 & 조명 & 침대
+            addBlock(-3, 1, -2, 'wood', { isInitial: true });
+            addBlock(-3, 2, -2, 'wood', { isInitial: true });
+            addBlock(-1, 1, -2, 'wood', { isInitial: true });
+            addBlock(-1, 2, -2, 'wood', { isInitial: true });
+            addBlock(-2, 3, -2, 'wood', { isInitial: true });
+            addBlock(-2, 1, -2, 'door', { isInitial: true, facing: 0, isOpen: false });
+            addBlock(-4, 1, -2, 'glowstone', { isInitial: true });
+            addBlock(-4, 1, 0, 'bed', { isInitial: true });
+
+            // 나무 몇 그루
+            const trees = [[-12, -10], [16, 8], [-15, 10], [18, -15], [-20, -20], [20, 18]];
+            trees.forEach(([tx, tz]) => {
+                for (let ty = 1; ty <= 4; ty++) addBlock(tx, ty, tz, 'wood', { isInitial: true });
+                for (let lx = -1; lx <= 1; lx++) {
+                    for (let lz = -1; lz <= 1; lz++) {
+                        addBlock(tx + lx, 4, tz + lz, 'grass', { isInitial: true });
+                        if (Math.abs(lx) + Math.abs(lz) <= 1) addBlock(tx + lx, 5, tz + lz, 'grass', { isInitial: true });
+                    }
+                }
+            });
+        }
+
+        // --- 5. 물 흐름 & TNT 폭발 ---
+        function updateWaterFlow(dt) {
+            waterTickTimer += dt;
+            if (waterTickTimer < 0.35 || waterFlowQueue.length === 0) return;
+            waterTickTimer = 0;
+
+            const batch = waterFlowQueue.splice(0, 10);
+            for (const item of batch) {
+                const { x, y, z, level } = item;
+                if (y > -3 && !worldBlocks.has(blockKey(x, y - 1, z)) && !isSolidAt(x, y - 1, z)) {
+                    addBlock(x, y - 1, z, 'water', { waterLevel: 4 });
+                    continue;
+                }
+                if (level > 1) {
+                    const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+                    for (const [dx, dz] of dirs) {
+                        const nx = x + dx, nz = z + dz;
+                        if (Math.abs(nx) > MAP_HALF || Math.abs(nz) > MAP_HALF) continue;
+                        if (!worldBlocks.has(blockKey(nx, y, nz)) && !isSolidAt(nx, y, nz)) {
+                            addBlock(nx, y, nz, 'water', { waterLevel: level - 1 });
+                        }
+                    }
+                }
+            }
+        }
+
+        function igniteTNT(key) {
+            const entry = worldBlocks.get(key);
+            if (!entry || entry.typeId !== 'tnt') return;
+            if (activeTNTs.some(t => t.key === key)) return;
+            activeTNTs.push({ key, x: entry.x, y: entry.y, z: entry.z, mesh: entry.mesh, timer: 3.0 });
+            playSound('select');
+            showToast('🔥 TNT에 불이 붙었어요! 3초 뒤 펑!');
+        }
+
+        function updateTNTsAndParticles(dt) {
+            for (let i = activeTNTs.length - 1; i >= 0; i--) {
+                const t = activeTNTs[i];
+                t.timer -= dt;
+                if (t.mesh) {
+                    const pulse = 1 + Math.sin(t.timer * 22) * 0.08;
+                    t.mesh.scale.set(pulse, pulse, pulse);
+                }
+                if (t.timer <= 0) {
+                    activeTNTs.splice(i, 1);
+                    explodeAt(t.x, t.y, t.z);
+                }
+            }
+            for (let i = explosionParticles.length - 1; i >= 0; i--) {
+                const p = explosionParticles[i];
+                p.life -= dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.vel.y -= 12 * dt;
+                p.mesh.scale.setScalar(Math.max(0.01, p.life));
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    explosionParticles.splice(i, 1);
+                }
+            }
+        }
+
+        function explodeAt(cx, cy, cz) {
+            playSound('explode');
+            const radius = 2;
+            for (let dx = -radius; dx <= radius; dx++) {
+                for (let dy = -radius; dy <= radius; dy++) {
+                    for (let dz = -radius; dz <= radius; dz++) {
+                        if (dx * dx + dy * dy + dz * dz > radius * radius + 1) continue;
+                        const bx = cx + dx, by = cy + dy, bz = cz + dz;
+                        if (by <= 0) continue; // 바닥 보존
+                        const entry = worldBlocks.get(blockKey(bx, by, bz));
+                        if (entry && entry.typeId !== 'obsidian') {
+                            removeBlock(bx, by, bz, { silent: true });
+                        }
+                    }
+                }
+            }
+            scheduleAutoSave();
+            const pMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+            for (let i = 0; i < 18; i++) {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, 0.35), pMat);
+                m.position.set(cx, cy, cz);
+                scene.add(m);
+                explosionParticles.push({
+                    mesh: m,
+                    vel: new THREE.Vector3((Math.random() - 0.5) * 10, 4 + Math.random() * 6, (Math.random() - 0.5) * 10),
+                    life: 0.7 + Math.random() * 0.4
+                });
+            }
+            showToast('💥 펑! TNT가 폭발했어요! (흑요석은 안전해요)');
+        }
+
+        // --- 6. NPC (주민 / 좀비 / 바퀴벌레) ---
+        function clearAllNPCs() {
+            npcs.forEach(n => scene.remove(n.root));
+            npcs.length = 0;
+        }
+
+        function spawnNPC(type, x, z) {
+            const root = new THREE.Group();
+            let hitMesh, eyeMeshes = [], maxHp = 30, name = '', speed = 2.0, damage = 0;
+
+            if (type === 'villager') {
+                name = '🧑 주민'; maxHp = 30; speed = 2.0; damage = 0;
+                const shirtColor = [0x3b82f6, 0x10b981, 0xf59e0b, 0xec4899][Math.floor(Math.random() * 4)];
+                const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 0.4), new THREE.MeshLambertMaterial({ color: shirtColor }));
+                body.position.y = 0.95;
+                const head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshLambertMaterial({ color: 0xfde68a }));
+                head.position.y = 1.65;
+                const legs = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.35), new THREE.MeshLambertMaterial({ color: 0x334155 }));
+                legs.position.y = 0.25;
+                root.add(body, head, legs);
+                hitMesh = body;
+            } else if (type === 'zombie') {
+                name = '🧟 좀비'; maxHp = 40; speed = 2.3; damage = 8;
+                const body = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.9, 0.4), new THREE.MeshLambertMaterial({ color: 0x0284c7 }));
+                body.position.y = 0.95;
+                const head = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.52, 0.52), new THREE.MeshLambertMaterial({ color: 0x4ade80 }));
+                head.position.y = 1.66;
+                const armL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.65), new THREE.MeshLambertMaterial({ color: 0x4ade80 }));
+                armL.position.set(-0.4, 1.15, 0.35);
+                const armR = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.65), new THREE.MeshLambertMaterial({ color: 0x4ade80 }));
+                armR.position.set(0.4, 1.15, 0.35);
+                const legs = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.35), new THREE.MeshLambertMaterial({ color: 0x1e3a8a }));
+                legs.position.y = 0.25;
+                root.add(body, head, armL, armR, legs);
+                hitMesh = body;
+            } else {
+                name = '🪳 바퀴벌레'; maxHp = 24; speed = 2.8; damage = 4;
+                const body = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.24, 0.85), new THREE.MeshLambertMaterial({ color: 0x573b22 }));
+                body.position.y = 0.2;
+                const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+                const eL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), eyeMat);
+                eL.position.set(-0.14, 0.28, 0.42);
+                const eR = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), eyeMat);
+                eR.position.set(0.14, 0.28, 0.42);
+                eyeMeshes = [eL, eR];
+                root.add(body, eL, eR);
+                hitMesh = body;
+            }
+
+            root.position.set(x, 0.5, z);
+            scene.add(root);
+
+            const npc = {
+                type, name, root, hitMesh, eyeMeshes,
+                pos: new THREE.Vector3(x, 0.5, z),
+                hp: maxHp, maxHp, speed, damage,
+                aggro: false,
+                fleeTimer: 0,
+                wanderAngle: Math.random() * Math.PI * 2,
+                wanderTimer: 2 + Math.random() * 3,
+                attackCd: 0
+            };
+            root.traverse(obj => {
+                if (obj.isMesh) obj.userData = { isNPC: true, npc };
+            });
+            npcs.push(npc);
+        }
+
+        function spawnInitialNPCs() {
+            spawnNPC('villager', -6, -6);
+            spawnNPC('villager', 4, -10);
+            spawnNPC('zombie', -12, -14);
+            spawnNPC('cockroach', 3, -4);
+            spawnNPC('cockroach', -8, 6);
+        }
+
+        function hitNPC(npc, dmg) {
+            npc.hp -= dmg;
+            playSound('hit');
+            if (npc.type === 'villager') {
+                npc.fleeTimer = 5.0;
+                showToast('🧑 주민이 깜짝 놀라 도망가요!');
+            } else if (npc.type === 'cockroach' && !npc.aggro) {
+                npc.aggro = true;
+                npc.eyeMeshes.forEach(e => e.material.color.setHex(0xef4444));
+                showToast('🪳 바퀴벌레가 화나서 반격해요!');
+            }
+            if (npc.hp <= 0) {
+                scene.remove(npc.root);
+                const idx = npcs.indexOf(npc);
+                if (idx >= 0) npcs.splice(idx, 1);
+                showToast(`⚔️ ${npc.name}을(를) 물리쳤어요!`);
+            }
+        }
+
+        function updateNPCs(dt) {
+            npcSpawnTimer += dt;
+            if (npcSpawnTimer > 18 && npcs.length < 10) {
+                npcSpawnTimer = 0;
+                const types = ['villager', 'zombie', 'cockroach'];
+                const t = types[Math.floor(Math.random() * types.length)];
+                const sx = (Math.random() - 0.5) * 34;
+                const sz = (Math.random() - 0.5) * 34;
+                if (Math.hypot(sx - player.pos.x, sz - player.pos.z) > 8) {
+                    spawnNPC(t, sx, sz);
+                }
+            }
+
+            for (const n of npcs) {
+                if (n.attackCd > 0) n.attackCd -= dt;
+                if (n.fleeTimer > 0) n.fleeTimer -= dt;
+
+                const dx = player.pos.x - n.pos.x;
+                const dz = player.pos.z - n.pos.z;
+                const dist = Math.hypot(dx, dz);
+
+                let vx = 0, vz = 0;
+                const shouldChase = isCombatMode && !player.isUnderground && !currentVehicle &&
+                    ((n.type === 'zombie' && dist < 16) || (n.type === 'cockroach' && n.aggro && dist < 16));
+
+                if (n.fleeTimer > 0 && dist < 14) {
+                    vx = -(dx / (dist || 1)) * n.speed * 1.4;
+                    vz = -(dz / (dist || 1)) * n.speed * 1.4;
+                } else if (shouldChase) {
+                    if (dist > 1.35) {
+                        vx = (dx / dist) * n.speed;
+                        vz = (dz / dist) * n.speed;
+                    } else if (n.attackCd <= 0) {
+                        n.attackCd = 1.4;
+                        damagePlayer(n.damage, n.name);
+                    }
+                } else {
+                    n.wanderTimer -= dt;
+                    if (n.wanderTimer <= 0) {
+                        n.wanderTimer = 2 + Math.random() * 3;
+                        n.wanderAngle = Math.random() * Math.PI * 2;
+                    }
+                    vx = Math.cos(n.wanderAngle) * n.speed * 0.55;
+                    vz = Math.sin(n.wanderAngle) * n.speed * 0.55;
+                }
+
+                const nx = n.pos.x + vx * dt;
+                const nz = n.pos.z + vz * dt;
+                if (Math.abs(nx) < MAP_HALF - 2 && Math.abs(nz) < MAP_HALF - 2 && !isSolidAt(nx, 1, nz) && !isWaterAt(nx, 0, nz)) {
+                    n.pos.x = nx;
+                    n.pos.z = nz;
+                } else {
+                    n.wanderAngle += Math.PI * 0.7;
+                }
+
+                n.root.position.set(n.pos.x, 0.5, n.pos.z);
+                if (Math.abs(vx) + Math.abs(vz) > 0.1) {
+                    n.root.rotation.y = Math.atan2(vx, vz);
+                }
+            }
+        }
+
+        function damagePlayer(amount, attackerName) {
+            if (player.invulnTimer > 0 || !isCombatMode || currentVehicle) return;
+            player.hp = Math.max(0, player.hp - amount);
+            player.invulnTimer = 0.7;
+            player.regenTimer = 0;
+            playSound('hurt');
+            updateHpUI();
+
+            const flash = document.getElementById('damage-flash');
+            flash.classList.add('active');
+            setTimeout(() => flash.classList.remove('active'), 180);
+
+            if (player.hp <= 0) {
+                player.hp = player.maxHp;
+                resetToHome();
+                updateHpUI();
+                showToast(`💫 ${attackerName}에게 쓰러졌지만 지은 건물은 그대로! 집에서 부활했어요!`);
+            }
+        }
+
+        function updateHpUI() {
+            const pct = Math.max(0, Math.min(100, (player.hp / player.maxHp) * 100));
+            const bar = document.getElementById('hp-bar');
+            const txt = document.getElementById('hp-text');
+            if (bar) bar.style.width = `${pct}%`;
+            if (txt) txt.textContent = Math.ceil(player.hp);
+        }
+
+        // --- 7. 탈것 (자전거, 오토바이, 자동차, 잠수함, 지하철) ---
+        function buildVehicleModel(type) {
+            const root = new THREE.Group();
+            const cfg = VEHICLE_CONFIG[type];
+            const bodyMat = new THREE.MeshLambertMaterial({ color: cfg.color });
+            const wheelMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+            const glassMat = new THREE.MeshLambertMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.7 });
+            const wheels = [];
+            let hitMesh;
+
+            const addWheel = (x, y, z, r = 0.32) => {
+                const w = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.2, 10), wheelMat);
+                w.rotation.z = Math.PI / 2;
+                w.position.set(x, y, z);
+                root.add(w);
+                wheels.push(w);
+            };
+
+            if (type === 'bike') {
+                hitMesh = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.65, 1.5), bodyMat);
+                hitMesh.position.set(0, 0.65, 0);
+                root.add(hitMesh);
+                addWheel(0, 0.35, 0.6, 0.35);
+                addWheel(0, 0.35, -0.6, 0.35);
+            } else if (type === 'motorcycle') {
+                hitMesh = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.75, 1.85), bodyMat);
+                hitMesh.position.set(0, 0.72, 0);
+                root.add(hitMesh);
+                addWheel(0, 0.36, 0.72, 0.36);
+                addWheel(0, 0.36, -0.72, 0.36);
+            } else if (type === 'car') {
+                hitMesh = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.7, 3.0), bodyMat);
+                hitMesh.position.set(0, 0.68, 0);
+                const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.65, 1.55), glassMat);
+                cabin.position.set(0, 1.32, 0.1);
+                root.add(hitMesh, cabin);
+                addWheel(-0.9, 0.35, 0.95); addWheel(0.9, 0.35, 0.95);
+                addWheel(-0.9, 0.35, -0.95); addWheel(0.9, 0.35, -0.95);
+            } else if (type === 'submarine') {
+                hitMesh = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.15, 3.2), bodyMat);
+                hitMesh.position.set(0, 0.8, 0);
+                const tower = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.65, 0.8), bodyMat);
+                tower.position.set(0, 1.6, -0.1);
+                const windowDome = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.65, 0.35), glassMat);
+                windowDome.position.set(0, 0.85, -1.62);
+                root.add(hitMesh, tower, windowDome);
+            } else if (type === 'subway') {
+                hitMesh = new THREE.Mesh(new THREE.BoxGeometry(2.15, 2.1, 6.2), new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }));
+                hitMesh.position.set(0, 1.25, 0);
+                const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.4, 6.22), bodyMat);
+                stripe.position.set(0, 0.85, 0);
+                const win = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.72, 4.8), glassMat);
+                win.position.set(0, 1.55, 0);
+                const frontLight = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.24, 0.1), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+                frontLight.position.set(0, 0.7, -3.12);
+                root.add(hitMesh, stripe, win, frontLight);
+                [-2.2, 0, 2.2].forEach(wz => {
+                    addWheel(-0.85, 0.25, wz, 0.25);
+                    addWheel(0.85, 0.25, wz, 0.25);
+                });
+            }
+
+            return { root, hitMesh, wheels };
+        }
+
+        function spawnVehicle(type, x, y, z, yaw = 0, options = {}) {
+            const { isStarter = false, onUndergroundLoop = false, trackS = 45 } = options;
+            const { root, hitMesh, wheels } = buildVehicleModel(type);
+            const cfg = VEHICLE_CONFIG[type];
+            root.position.set(x, y, z);
+            root.rotation.y = yaw;
+            scene.add(root);
+
+            const v = {
+                id: Math.random().toString(36).slice(2),
+                type,
+                name: cfg.name,
+                root,
+                hitMesh,
+                wheels,
+                pos: new THREE.Vector3(x, y, z),
+                yaw,
+                speed: 0,
+                isStarter,
+                onUndergroundLoop,
+                trackS,
+                autoStopTimer: 0,
+                lastStoppedStation: -1
+            };
+            root.traverse(obj => {
+                if (obj.isMesh) obj.userData = { isVehicle: true, vehicle: v };
+            });
+            vehicles.push(v);
+            return v;
+        }
+
+        function spawnStarterVehicles() {
+            const pose1 = getSubwayPoseAtS(45);
+            spawnVehicle('subway', pose1.x, -6.4, pose1.z, pose1.yaw, { isStarter: true, onUndergroundLoop: true, trackS: 45 });
+            spawnVehicle('car', 3.5, 0.5, 3, Math.PI, { isStarter: true });
+            spawnVehicle('bike', -3.5, 0.5, 4, 0.4, { isStarter: true });
+            spawnVehicle('submarine', 9.5, -1.6, -8.5, 0, { isStarter: true });
+        }
+
+        function mountVehicle(v) {
+            currentVehicle = v;
+            player.flyMode = false;
+            document.getElementById('vehicle-controls').classList.remove('hidden');
+            document.getElementById('context-action-wrap').classList.add('hidden');
+            if (swordGroup) swordGroup.visible = false;
+            playSound(VEHICLE_CONFIG[v.type].horn);
+            showToast(`🚦 ${v.name}에 탑승했어요! 조이스틱으로 운전하세요!`);
+            updateSubwaySignboardUI();
+        }
+
+        function dismountVehicle() {
+            if (!currentVehicle) return;
+            const v = currentVehicle;
+            currentVehicle = null;
+            subwayAutoDrive = false;
+            updateAutoDriveBtnUI();
+            document.getElementById('vehicle-controls').classList.add('hidden');
+            if (swordGroup) swordGroup.visible = (selectedBlockId === 'netherite_sword');
+
+            if (v.onUndergroundLoop) {
+                let px = v.pos.x, pz = v.pos.z;
+                if (v.pos.z > SUBWAY_SOUTH_Z - 4) pz = SUBWAY_SOUTH_Z - 2.3;
+                else if (v.pos.z < SUBWAY_NORTH_Z + 4) pz = SUBWAY_NORTH_Z + 2.3;
+                else if (v.pos.x > SUBWAY_RING - 4) px = SUBWAY_RING - 2.3;
+                else if (v.pos.x < -SUBWAY_RING + 4) px = -SUBWAY_RING + 2.3;
+                player.pos.set(px, -6.3, pz);
+            } else {
+                player.pos.set(v.pos.x + 1.8, v.pos.y + 0.6, v.pos.z);
+            }
+            player.vel.set(0, 0, 0);
+            showToast(`🚶 ${v.name}에서 내렸어요!`);
+        }
+
+        function updateVehicleDriving(dt) {
+            const v = currentVehicle;
+            const cfg = VEHICLE_CONFIG[v.type];
+            let throttle = -input.moveY;
+            let steer = -input.moveX;
+            if (input.keys['KeyW'] || input.keys['ArrowUp']) throttle = 1;
+            if (input.keys['KeyS'] || input.keys['ArrowDown']) throttle = -1;
+            if (input.keys['KeyA'] || input.keys['ArrowLeft']) steer = 1;
+            if (input.keys['KeyD'] || input.keys['ArrowRight']) steer = -1;
+
+            // 1. 지하 순환선 지하철
+            if (v.onUndergroundLoop) {
+                const stInfo = getNearestStationInfo(v.pos.x, v.pos.z);
+
+                if (subwayAutoDrive) {
+                    if (v.autoStopTimer > 0) {
+                        v.autoStopTimer -= dt;
+                        throttle = 0;
+                        v.speed *= Math.pow(0.05, dt);
+                        if (v.autoStopTimer <= 0) {
+                            showToast(`🚪 스크린도어가 닫힙니다. 다음 [${stInfo.next.num}번 ${stInfo.next.name}]으로 출발!`);
+                        }
+                    } else {
+                        if (stInfo.dist < 1.35 && v.lastStoppedStation !== stInfo.current.num) {
+                            v.lastStoppedStation = stInfo.current.num;
+                            v.autoStopTimer = 3.2;
+                            v.speed = 0;
+                            throttle = 0;
+                            playSound('horn_subway');
+                            showToast(`🚇 [${stInfo.current.num}번 ${stInfo.current.name}] 정차! 스크린도어가 열립니다!`);
+                        } else {
+                            throttle = (stInfo.dist < 6.0 && v.lastStoppedStation !== stInfo.current.num) ? 0.35 : 0.85;
+                            if (stInfo.dist > 5.0 && v.lastStoppedStation === stInfo.current.num) {
+                                v.lastStoppedStation = -1;
+                            }
+                        }
+                    }
+                }
+
+                const targetSpeed = throttle * cfg.maxSpeed;
+                v.speed += (targetSpeed - v.speed) * Math.min(1, dt * 4.5);
+                if (Math.abs(v.speed) < 0.05 && Math.abs(throttle) < 0.05) v.speed = 0;
+
+                v.trackS = ((v.trackS + v.speed * dt) % SUBWAY_PERIMETER + SUBWAY_PERIMETER) % SUBWAY_PERIMETER;
+                const pose = getSubwayPoseAtS(v.trackS);
+                v.pos.set(pose.x, -6.4, pose.z);
+
+                let diff = pose.yaw - v.yaw;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                const yawStep = diff * Math.min(1, dt * 8);
+                v.yaw += yawStep;
+                player.yaw += yawStep;
+
+                v.wheels.forEach(w => { w.rotation.x -= v.speed * 2.2 * dt; });
+                v.root.position.copy(v.pos);
+                v.root.rotation.y = v.yaw;
+
+                player.pos.set(v.pos.x, v.pos.y + cfg.seatY - player.eyeHeight + 0.35, v.pos.z);
+                player.inWater = false;
+                player.headInWater = false;
+                player.isUnderground = true;
+
+                camera.position.set(v.pos.x, v.pos.y + cfg.seatY + 0.35, v.pos.z);
+                camera.rotation.order = 'YXZ';
+                camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+
+                if (!subwayAutoDrive) {
+                    if (stInfo.dist < 2.2 && lastAnnouncedStation !== stInfo.current.num) {
+                        lastAnnouncedStation = stInfo.current.num;
+                        playSound('horn_subway');
+                        showToast(`🚇 이번 역은 [${stInfo.current.num}번 ${stInfo.current.name}]입니다! 멈추면 스크린도어가 열려요!`);
+                    } else if (stInfo.dist > 5.0 && lastAnnouncedStation === stInfo.current.num) {
+                        lastAnnouncedStation = -1;
+                    }
+                }
+
+                const coordsEl = document.getElementById('coords-display');
+                if (coordsEl) coordsEl.textContent = `📍 X:${Math.round(v.pos.x)} Y:${Math.round(v.pos.y)} Z:${Math.round(v.pos.z)}`;
+                updateSkyAndFog();
+                updateSubwaySignboardUI();
+                syncVerticalButtons();
+                return;
+            }
+
+            // 2. 일반 지상/수중 탈것
+            v.yaw += steer * 2.1 * dt;
+            player.yaw += steer * 2.1 * dt;
+            const targetSpd = throttle * cfg.maxSpeed;
+            v.speed += (targetSpd - v.speed) * Math.min(1, dt * 5);
+
+            const nx = v.pos.x - Math.sin(v.yaw) * v.speed * dt;
+            const nz = v.pos.z - Math.cos(v.yaw) * v.speed * dt;
+            if (Math.abs(nx) < MAP_HALF - 1 && Math.abs(nz) < MAP_HALF - 1 && !isSolidAt(nx, v.pos.y + 0.7, nz)) {
+                v.pos.x = nx;
+                v.pos.z = nz;
+            } else {
+                v.speed = 0;
+            }
+
+            if (cfg.waterCapable) {
+                if (input.jump || input.keys['Space']) v.pos.y = Math.min(0.6, v.pos.y + 3.5 * dt);
+                if (input.down || input.keys['ShiftLeft']) v.pos.y = Math.max(-2.8, v.pos.y - 3.5 * dt);
+            } else {
+                v.pos.y = 0.5;
+            }
+
+            v.wheels.forEach(w => { w.rotation.x -= v.speed * 2.5 * dt; });
+            v.root.position.copy(v.pos);
+            v.root.rotation.y = v.yaw;
+
+            player.pos.set(v.pos.x, v.pos.y + cfg.seatY - player.eyeHeight, v.pos.z);
+            player.inWater = isWaterAt(v.pos.x, v.pos.y + 0.5, v.pos.z);
+            player.headInWater = isWaterAt(v.pos.x, v.pos.y + cfg.seatY, v.pos.z);
+            player.isUnderground = false;
+
+            camera.position.set(v.pos.x, v.pos.y + cfg.seatY, v.pos.z);
+            camera.rotation.order = 'YXZ';
+            camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+
+            const coordsEl = document.getElementById('coords-display');
+            if (coordsEl) coordsEl.textContent = `📍 X:${Math.round(v.pos.x)} Y:${Math.round(v.pos.y)} Z:${Math.round(v.pos.z)}`;
+            updateSkyAndFog();
+            syncVerticalButtons();
+        }
+
+        // --- 8. 플레이어 이동 & 충돌 & 시선 타겟 ---
+        function resetToHome() {
+            if (currentVehicle) dismountVehicle();
+            player.pos.set(0, 1.5, 5);
+            player.vel.set(0, 0, 0);
+            player.yaw = 0;
+            player.pitch = -0.15;
+            player.isUnderground = false;
+        }
+
+        function updatePlayer(dt) {
+            if (player.invulnTimer > 0) player.invulnTimer -= dt;
+            if (player.hp < player.maxHp) {
+                player.regenTimer += dt;
+                if (player.regenTimer >= 4.0) {
+                    player.hp = Math.min(player.maxHp, player.hp + 4 * dt);
+                    updateHpUI();
+                }
+            }
+
+            if (currentVehicle) {
+                updateVehicleDriving(dt);
+                return;
+            }
+
+            // 키보드 + 조이스틱 합성
+            let mx = input.moveX;
+            let my = input.moveY;
+            if (input.keys['KeyW'] || input.keys['ArrowUp']) my = -1;
+            if (input.keys['KeyS'] || input.keys['ArrowDown']) my = 1;
+            if (input.keys['KeyA'] || input.keys['ArrowLeft']) mx = -1;
+            if (input.keys['KeyD'] || input.keys['ArrowRight']) mx = 1;
+
+            const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+            const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+            const moveVec = new THREE.Vector3()
+                .addScaledVector(forward, -my)
+                .addScaledVector(right, mx);
+            if (moveVec.length() > 1) moveVec.normalize();
+
+            player.inWater = isWaterAt(player.pos.x, player.pos.y + 0.4, player.pos.z);
+            player.headInWater = isWaterAt(player.pos.x, player.pos.y + player.eyeHeight, player.pos.z);
+            const onLadder = isLadderAt(player.pos.x, player.pos.y + 0.5, player.pos.z);
+            player.isUnderground = player.pos.y < -2.2 && !player.inWater;
+
+            const speed = player.flyMode ? 11.0 : (player.inWater ? 4.2 : 6.2);
+            player.vel.x = moveVec.x * speed;
+            player.vel.z = moveVec.z * speed;
+
+            if (player.flyMode) {
+                player.vel.y = 0;
+                if (input.jump || input.keys['Space']) player.vel.y = 7.5;
+                if (input.down || input.keys['ShiftLeft']) player.vel.y = -7.5;
+            } else if (onLadder) {
+                player.vel.y = (input.jump || input.keys['Space'] || my < -0.2) ? 4.8 : (input.down ? -4.0 : 0);
+            } else if (player.inWater) {
+                player.vel.y -= 4.5 * dt;
+                if (input.jump || input.keys['Space']) {
+                    // 수면 근처면 물 밖으로 시원하게 점프!
+                    const aboveWater = !isWaterAt(player.pos.x, player.pos.y + 1.3, player.pos.z);
+                    player.vel.y = aboveWater ? 7.8 : 4.2;
+                } else if (input.down || input.keys['ShiftLeft']) {
+                    player.vel.y = -3.8;
+                }
+                player.vel.y = Math.max(-4.5, Math.min(8.0, player.vel.y));
+            } else {
+                player.vel.y -= 22.0 * dt;
+                if ((input.jump || input.keys['Space']) && player.onGround) {
+                    player.vel.y = 8.4;
+                    player.onGround = false;
+                }
+            }
+
+            // X축 이동 + 자동 1칸 오르기(계단/물가 턱)
+            const nextX = player.pos.x + player.vel.x * dt;
+            if (!collidesPlayer(nextX, player.pos.y, player.pos.z)) {
+                player.pos.x = nextX;
+            } else if ((player.onGround || player.inWater) && !collidesPlayer(nextX, player.pos.y + 1.05, player.pos.z)) {
+                player.pos.x = nextX;
+                player.pos.y += 1.02;
+            }
+
+            // Z축 이동 + 자동 1칸 오르기
+            const nextZ = player.pos.z + player.vel.z * dt;
+            if (!collidesPlayer(player.pos.x, player.pos.y, nextZ)) {
+                player.pos.z = nextZ;
+            } else if ((player.onGround || player.inWater) && !collidesPlayer(player.pos.x, player.pos.y + 1.05, nextZ)) {
+                player.pos.z = nextZ;
+                player.pos.y += 1.02;
+            }
+
+            // Y축 이동
+            const nextY = player.pos.y + player.vel.y * dt;
+            if (!collidesPlayer(player.pos.x, nextY, player.pos.z)) {
+                player.pos.y = nextY;
+                player.onGround = false;
+            } else {
+                if (player.vel.y < 0) player.onGround = true;
+                player.vel.y = 0;
+            }
+
+            // 지하철 터널 바닥 안전 하한
+            if (player.isUnderground && player.pos.y < SUBWAY_FLOOR_Y + 0.1) {
+                player.pos.y = SUBWAY_FLOOR_Y + 0.1;
+                player.vel.y = 0;
+                player.onGround = true;
+            }
+
+            // 맵 경계 제한 (지하철 터널은 R+3까지 허용)
+            const limitX = player.isUnderground ? SUBWAY_RING + 2.5 : MAP_HALF - 0.8;
+            const minZ = player.isUnderground ? SUBWAY_NORTH_Z - 2.5 : -MAP_HALF + 0.8;
+            const maxZ = player.isUnderground ? SUBWAY_SOUTH_Z + 2.5 : MAP_HALF - 0.8;
+            player.pos.x = Math.max(-limitX, Math.min(limitX, player.pos.x));
+            player.pos.z = Math.max(minZ, Math.min(maxZ, player.pos.z));
+
+            camera.position.set(player.pos.x, player.pos.y + player.eyeHeight, player.pos.z);
+            camera.rotation.order = 'YXZ';
+            camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+
+            // 검 휘두르기 애니메이션
+            if (swordGroup && swordSwingTime > 0) {
+                swordSwingTime = Math.max(0, swordSwingTime - dt * 4.5);
+                const s = Math.sin(swordSwingTime * Math.PI);
+                swordGroup.rotation.x = -0.25 - s * 1.1;
+                swordGroup.rotation.z = 0.15 + s * 0.4;
+            }
+
+            const coordsEl = document.getElementById('coords-display');
+            if (coordsEl) coordsEl.textContent = `📍 X:${Math.round(player.pos.x)} Y:${Math.round(player.pos.y)} Z:${Math.round(player.pos.z)}`;
+
+            updateSkyAndFog();
+            updateSubwaySignboardUI();
+            syncVerticalButtons();
+            updateLookTarget();
+        }
+
+        function collidesPlayer(px, py, pz) {
+            const r = player.radius;
+            const checks = [
+                [px - r, py + 0.1, pz - r], [px + r, py + 0.1, pz - r],
+                [px - r, py + 0.1, pz + r], [px + r, py + 0.1, pz + r],
+                [px - r, py + 1.0, pz - r], [px + r, py + 1.0, pz + r],
+                [px - r, py + player.height, pz - r], [px + r, py + player.height, pz + r]
+            ];
+            for (const [cx, cy, cz] of checks) {
+                if (isSolidAt(cx, cy, cz)) return true;
+            }
+            return false;
+        }
+
+        function updateSkyAndFog() {
+            const overlay = document.getElementById('underwater-overlay');
+            const statusBadge = document.getElementById('status-badge');
+            const diveLabel = document.getElementById('btn-dive-label');
+
+            if (player.headInWater) {
+                scene.background = new THREE.Color(0x0369a1);
+                scene.fog = new THREE.Fog(0x0369a1, 4, 24);
+                overlay.classList.add('active');
+                statusBadge.textContent = '🤿 수중 탐험';
+                statusBadge.classList.remove('hidden');
+                if (diveLabel) diveLabel.textContent = '물밖으로';
+            } else if (player.isUnderground) {
+                scene.background = new THREE.Color(0x0f172a);
+                scene.fog = new THREE.Fog(0x0f172a, 24, 76);
+                overlay.classList.remove('active');
+                statusBadge.textContent = '🚇 지하철 터널';
+                statusBadge.classList.remove('hidden');
+                if (diveLabel) diveLabel.textContent = '잠수';
+            } else {
+                overlay.classList.remove('active');
+                if (diveLabel) diveLabel.textContent = '잠수';
+                if (player.flyMode) {
+                    statusBadge.textContent = '🕊️ 날기 중';
+                    statusBadge.classList.remove('hidden');
+                } else {
+                    statusBadge.classList.add('hidden');
+                }
+                if (isNight) {
+                    scene.background = new THREE.Color(0x0f172a);
+                    scene.fog = new THREE.Fog(0x0f172a, 24, 85);
+                    sunLight.intensity = 0.25;
+                    hemiLight.intensity = 0.32;
+                } else {
+                    scene.background = new THREE.Color(0x7dd3fc);
+                    scene.fog = new THREE.Fog(0x7dd3fc, 38, 105);
+                    sunLight.intensity = 0.85;
+                    hemiLight.intensity = 0.78;
+                }
+            }
+        }
+
+        function syncVerticalButtons() {
+            const downBtn = document.getElementById('btn-down');
+            const jumpLabel = document.getElementById('btn-jump-label');
+            const downLabel = document.getElementById('btn-down-label');
+            const showDown = player.flyMode || player.inWater || (currentVehicle && VEHICLE_CONFIG[currentVehicle.type].waterCapable);
+            if (showDown) {
+                downBtn.classList.remove('hidden');
+                downBtn.classList.add('flex');
+                jumpLabel.textContent = player.flyMode ? '상승' : '위로헤엄';
+                downLabel.textContent = player.flyMode ? '하강' : '잠수';
+            } else {
+                downBtn.classList.add('hidden');
+                downBtn.classList.remove('flex');
+                jumpLabel.textContent = '점프';
+            }
+        }
+
+        // --- 9. 시선 타겟 (블럭 / NPC / 탈것) & 놓기 / 부수기 ---
+        function getRaycastTarget(ignoreWater = true) {
+            raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+            const targets = [];
+            vehicles.forEach(v => targets.push(v.root));
+            npcs.forEach(n => targets.push(n.root));
+            worldBlocks.forEach(entry => {
+                if (ignoreWater && entry.typeId === 'water') return;
+                if (entry.root) targets.push(entry.root);
+                else if (entry.mesh) targets.push(entry.mesh);
+            });
+            const hits = raycaster.intersectObjects(targets, true);
+            return hits.length > 0 ? hits[0] : null;
+        }
+
+        function updateLookTarget() {
+            const hit = getRaycastTarget(true);
+            const ctxWrap = document.getElementById('context-action-wrap');
+            const ctxBtn = document.getElementById('btn-context-action');
+            const npcBar = document.getElementById('npc-target-bar');
+
+            currentContextTarget = null;
+            ctxWrap.classList.add('hidden');
+            npcBar.classList.add('hidden');
+
+            if (!hit) return;
+            const ud = hit.object.userData || {};
+
+            if (ud.isNPC && ud.npc) {
+                npcBar.classList.remove('hidden');
+                document.getElementById('npc-target-name').textContent = ud.npc.name;
+                document.getElementById('npc-target-hp').style.width = `${Math.max(0, (ud.npc.hp / ud.npc.maxHp) * 100)}%`;
+                return;
+            }
+
+            if (ud.isVehicle && ud.vehicle) {
+                currentContextTarget = { type: 'vehicle', vehicle: ud.vehicle };
+                ctxBtn.textContent = `🚦 ${ud.vehicle.name} 타기!`;
+                ctxWrap.classList.remove('hidden');
+                return;
+            }
+
+            if (ud.isBlock && ud.blockKey) {
+                const entry = worldBlocks.get(ud.blockKey);
+                if (!entry) return;
+                if (entry.typeId === 'door') {
+                    currentContextTarget = { type: 'door', key: ud.blockKey };
+                    ctxBtn.textContent = entry.isOpen ? '🚪 문 닫기' : '🚪 문 열기';
+                    ctxWrap.classList.remove('hidden');
+                } else if (entry.typeId === 'tnt') {
+                    currentContextTarget = { type: 'tnt', key: ud.blockKey };
+                    ctxBtn.textContent = '🔥 TNT 불 붙이기!';
+                    ctxWrap.classList.remove('hidden');
+                } else if (entry.typeId === 'bed') {
+                    currentContextTarget = { type: 'bed', key: ud.blockKey };
+                    ctxBtn.textContent = '🛏️ 침대에서 쉬기 (HP 100%)';
+                    ctxWrap.classList.remove('hidden');
+                }
+            }
+        }
+
+        function handleBreakOrAttack() {
+            if (currentVehicle) return;
+            const isSword = selectedBlockId === 'netherite_sword';
+            if (isSword) {
+                swordSwingTime = 1.0;
+                playSound('swing');
+            }
+
+            const hit = getRaycastTarget(true);
+            if (!hit) return;
+            const ud = hit.object.userData || {};
+
+            if (ud.isNPC && ud.npc) {
+                hitNPC(ud.npc, isSword ? 18 : 6);
+                return;
+            }
+            if (ud.isBlock && ud.blockKey) {
+                const entry = worldBlocks.get(ud.blockKey);
+                if (!entry) return;
+                if (entry.y <= 0 && !userAddedBlocks.has(ud.blockKey)) {
+                    showToast('🛡️ 기본 바닥은 부술 수 없어요!');
+                    return;
+                }
+                removeBlock(entry.x, entry.y, entry.z);
+            }
+        }
+
+        function handlePlaceBlock() {
+            if (currentVehicle) return;
+            if (selectedBlockId === 'netherite_sword') {
+                handleBreakOrAttack();
+                return;
+            }
+            const hit = getRaycastTarget(true);
+            if (!hit) return;
+            const ud = hit.object.userData || {};
+            if (!ud.isBlock || !ud.blockKey) return;
+
+            const entry = worldBlocks.get(ud.blockKey);
+            if (!entry) return;
+
+            const n = hit.face ? hit.face.normal.clone() : new THREE.Vector3(0, 1, 0);
+            if (hit.object.parent && hit.object.parent !== scene) {
+                n.transformDirection(hit.object.matrixWorld).round();
+            }
+            const tx = entry.x + Math.round(n.x);
+            const ty = entry.y + Math.round(n.y);
+            const tz = entry.z + Math.round(n.z);
+
+            if (Math.abs(tx) > MAP_HALF || Math.abs(tz) > MAP_HALF || ty < -3 || ty > 25) return;
+
+            // 플레이어 몸과 겹치면 설치 방지 (물/사다리/선로 제외)
+            const bInfo = BLOCK_TYPES.find(b => b.id === selectedBlockId);
+            if (!bInfo.isWater && !bInfo.isLadder && !bInfo.isRail) {
+                const distXZ = Math.hypot(tx - player.pos.x, tz - player.pos.z);
+                if (distXZ < 0.7 && ty >= Math.floor(player.pos.y) && ty <= Math.floor(player.pos.y + 1.6)) {
+                    return;
+                }
+            }
+
+            // 물 위에 블럭을 놓으면 물을 밀어내고 교체!
+            const existing = worldBlocks.get(blockKey(tx, ty, tz));
+            if (existing && existing.typeId === 'water' && selectedBlockId !== 'water') {
+                removeBlock(tx, ty, tz, { silent: true });
+            }
+
+            const facing = ((Math.round(player.yaw / (Math.PI / 2)) % 4) + 4) % 4;
+            addBlock(tx, ty, tz, selectedBlockId, { facing });
+            playSound('place');
+        }
+
+        // --- 10. 지하철 안내판 UI ---
+        function buildSubwayRouteDots() {
+            const wrap = document.getElementById('subway-route-dots');
+            wrap.innerHTML = '';
+            SUBWAY_STATIONS.forEach(st => {
+                const el = document.createElement('span');
+                el.id = `st-dot-${st.num}`;
+                el.className = 'text-[10px] px-1.5 py-0.5 rounded-full bg-slate-700 text-slate-300 font-bold whitespace-nowrap';
+                el.textContent = `${st.num}.${st.name.replace('역', '')}`;
+                wrap.appendChild(el);
+            });
+        }
+
+        function updateSubwaySignboardUI() {
+            const board = document.getElementById('subway-signboard');
+            const show = player.isUnderground || (currentVehicle && currentVehicle.onUndergroundLoop);
+            if (!show) {
+                board.classList.add('hidden');
+                return;
+            }
+            board.classList.remove('hidden');
+
+            const px = currentVehicle ? currentVehicle.pos.x : player.pos.x;
+            const pz = currentVehicle ? currentVehicle.pos.z : player.pos.z;
+            const info = getNearestStationInfo(px, pz);
+
+            const curBadge = document.getElementById('subway-cur-badge');
+            curBadge.textContent = `${info.current.num}번 ${info.current.name}`;
+            curBadge.style.backgroundColor = info.current.color;
+            document.getElementById('subway-next-name').textContent = `${info.next.num}번 ${info.next.name}`;
+
+            SUBWAY_STATIONS.forEach(st => {
+                const dot = document.getElementById(`st-dot-${st.num}`);
+                if (!dot) return;
+                if (st.num === info.current.num) {
+                    dot.className = 'text-[10px] px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-900 font-extrabold whitespace-nowrap';
+                } else {
+                    dot.className = 'text-[10px] px-1.5 py-0.5 rounded-full bg-slate-700 text-slate-300 font-bold whitespace-nowrap';
+                }
+            });
+        }
+
+        function updateAutoDriveBtnUI() {
+            const btn = document.getElementById('btn-subway-auto');
+            if (!btn) return;
+            if (subwayAutoDrive) {
+                btn.textContent = '🤖 자동운전 ON';
+                btn.className = 'game-btn px-2.5 py-1 rounded-xl bg-emerald-500 text-white text-[11px] font-extrabold border border-white/40';
+            } else {
+                btn.textContent = '🤖 자동운전 OFF';
+                btn.className = 'game-btn px-2.5 py-1 rounded-xl bg-slate-700 text-white text-[11px] font-extrabold border border-white/20';
+            }
+        }
+
+        // --- 11. 핫바 UI ---
+        function buildHotbar() {
+            const bar = document.getElementById('hotbar');
+            bar.innerHTML = '';
+            BLOCK_TYPES.forEach(b => {
+                const btn = document.createElement('button');
+                btn.className = `hotbar-slot rounded-xl border-2 border-white/25 bg-slate-800/85 text-white flex flex-col items-center justify-center p-1 shrink-0 ${selectedBlockId === b.id ? 'selected' : ''}`;
+                btn.innerHTML = `<span class="text-xl leading-none">${b.icon}</span><span class="text-[10px] font-bold mt-0.5 leading-none">${b.name}</span>`;
+                btn.addEventListener('click', () => {
+                    initAudio();
+                    playSound('select');
+                    selectedBlockId = b.id;
+                    document.querySelectorAll('.hotbar-slot').forEach(el => el.classList.remove('selected'));
+                    btn.classList.add('selected');
+                    if (swordGroup) swordGroup.visible = (selectedBlockId === 'netherite_sword' && !currentVehicle);
+                    const breakIcon = document.getElementById('btn-break-icon');
+                    const breakLabel = document.getElementById('btn-break-label');
+                    if (selectedBlockId === 'netherite_sword') {
+                        breakIcon.textContent = '⚔️';
+                        breakLabel.textContent = '공격';
+                    } else {
+                        breakIcon.textContent = '⛏️';
+                        breakLabel.textContent = '부수기';
+                    }
+                });
+                bar.appendChild(btn);
+            });
+        }
+
+        // --- 12. 멀티 세이브 슬롯 저장 / 불러오기 / 새 게임 ---
+        function getAllSaveSlots() {
+            let slots = { ...memorySaveSlots };
+            try {
+                const raw = localStorage.getItem(MULTI_SAVE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed && typeof parsed === 'object') slots = parsed;
+                }
+                if (Object.keys(slots).length === 0) {
+                    const legacy = localStorage.getItem(LEGACY_SAVE_KEY);
+                    if (legacy) {
+                        const parsed = JSON.parse(legacy);
+                        const count = parsed.added ? Object.keys(parsed.added).length : 0;
+                        slots['slot_1'] = {
+                            slotId: 'slot_1',
+                            name: '기존 내 월드',
+                            updatedAt: formatNowTime(),
+                            blockCount: count,
+                            added: parsed.added || {},
+                            removed: parsed.removed || [],
+                            playerPos: parsed.playerPos || null
+                        };
+                        localStorage.setItem(MULTI_SAVE_KEY, JSON.stringify(slots));
+                    }
+                }
+            } catch (e) {
+                // 샌드박스 환경에서 localStorage 차단 시 메모리 폴백 사용
+            }
+            memorySaveSlots = slots;
+            return slots;
+        }
+
+        function writeAllSaveSlots(slots) {
+            memorySaveSlots = slots;
+            try {
+                localStorage.setItem(MULTI_SAVE_KEY, JSON.stringify(slots));
+                return true;
+            } catch (e) {
+                return false;
+            }
+        }
+
+        function formatNowTime() {
+            const d = new Date();
+            const m = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            const hh = String(d.getHours()).padStart(2, '0');
+            const mm = String(d.getMinutes()).padStart(2, '0');
+            return `${m}/${day} ${hh}:${mm}`;
+        }
+
+        function updateSaveBadge(text, colorClass) {
+            const badge = document.getElementById('save-badge');
+            if (!badge) return;
+            const slotNum = currentSlotId.replace('slot_', '');
+            badge.textContent = `슬롯${slotNum} · ${text}`;
+            badge.className = `text-[10px] px-1.5 py-0.5 rounded-full text-white font-bold ${colorClass}`;
+        }
+
+        function scheduleAutoSave() {
+            if (!gameStarted) return;
+            updateSaveBadge('저장 중...', 'bg-amber-500/85');
+            if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
+            saveDebounceTimer = setTimeout(() => saveWorld(false), 900);
+        }
+
+        function saveWorld(showNotice = true, targetSlotId = currentSlotId, customName = null) {
+            try {
+                const slots = getAllSaveSlots();
+                const addedObj = {};
+                userAddedBlocks.forEach((val, key) => { addedObj[key] = val; });
+
+                const slotNum = targetSlotId.replace('slot_', '');
+                const name = customName || (slots[targetSlotId] && slots[targetSlotId].name) || currentWorldName || `우리집 월드 ${slotNum}`;
+
+                slots[targetSlotId] = {
+                    slotId: targetSlotId,
+                    name,
+                    updatedAt: formatNowTime(),
+                    blockCount: userAddedBlocks.size,
+                    added: addedObj,
+                    removed: Array.from(userRemovedKeys),
+                    playerPos: {
+                        x: Number(player.pos.x.toFixed(2)),
+                        y: Number(player.pos.y.toFixed(2)),
+                        z: Number(player.pos.z.toFixed(2)),
+                        yaw: Number(player.yaw.toFixed(3)),
+                        pitch: Number(player.pitch.toFixed(3))
+                    }
+                };
+                currentSlotId = targetSlotId;
+                currentWorldName = name;
+
+                if (writeAllSaveSlots(slots)) {
+                    updateSaveBadge('저장됨 ✓', 'bg-emerald-500/85');
+                    if (showNotice) showToast(`💾 [${name}]에 저장되었어요!`);
+                } else {
+                    updateSaveBadge('임시 저장', 'bg-sky-500/85');
+                    if (showNotice) showToast(`💾 [${name}] 임시 저장 완료!`);
+                }
+            } catch (e) {
+                updateSaveBadge('임시 모드', 'bg-slate-500/80');
+            }
+        }
+
+        function clearWorldSceneObjects() {
+            if (currentVehicle) dismountVehicle();
+            vehicles.forEach(v => scene.remove(v.root));
+            vehicles.length = 0;
+
+            const removedRoots = new Set();
+            worldBlocks.forEach(entry => {
+                if (entry.root) {
+                    if (!removedRoots.has(entry.root)) { scene.remove(entry.root); removedRoots.add(entry.root); }
+                } else if (entry.mesh) {
+                    scene.remove(entry.mesh);
+                }
+            });
+            blockLights.forEach(light => scene.remove(light));
+            blockLights.clear();
+            worldBlocks.clear();
+            initialTerrainKeys.clear();
+            userAddedBlocks.clear();
+            userRemovedKeys.clear();
+            waterFlowQueue.length = 0;
+            activeTNTs.length = 0;
+            clearAllNPCs();
+        }
+
+        function loadFromSlot(slotId) {
+            try {
+                const slots = getAllSaveSlots();
+                const data = slots[slotId];
+                if (!data) return false;
+
+                clearWorldSceneObjects();
+                generateInitialWorld();
+
+                if (Array.isArray(data.removed)) {
+                    data.removed.forEach(key => {
+                        const [x, y, z] = key.split(',').map(Number);
+                        removeBlock(x, y, z, { silent: true });
+                        userRemovedKeys.add(key);
+                    });
+                }
+                if (data.added && typeof data.added === 'object') {
+                    Object.entries(data.added).forEach(([key, info]) => {
+                        const [x, y, z] = key.split(',').map(Number);
+                        if (worldBlocks.has(key)) removeBlock(x, y, z, { silent: true });
+                        addBlock(x, y, z, info.typeId, {
+                            isInitial: true,
+                            facing: info.facing || 0,
+                            isOpen: !!info.isOpen,
+                            waterLevel: info.waterLevel ?? 4,
+                            noFlow: true
+                        });
+                        userAddedBlocks.set(key, info);
+                    });
+                }
+
+                spawnStarterVehicles();
+                spawnInitialNPCs();
+
+                if (data.playerPos) {
+                    player.pos.set(data.playerPos.x, data.playerPos.y, data.playerPos.z);
+                    player.yaw = data.playerPos.yaw || 0;
+                    player.pitch = data.playerPos.pitch || -0.15;
+                } else {
+                    resetToHome();
+                }
+
+                player.hp = player.maxHp;
+                updateHpUI();
+                currentSlotId = slotId;
+                currentWorldName = data.name;
+                gameStarted = true;
+                closeSaveModal();
+                updateSaveBadge('불러옴 ✓', 'bg-emerald-500/85');
+                showToast(`✨ [${data.name}] 월드를 불러왔어요!`);
+                return true;
+            } catch (err) {
+                console.error(err);
+                closeSaveModal();
+                showToast('⚠️ 불러오기 중 문제가 생겨 새 월드로 시작해요!');
+                return false;
+            }
+        }
+
+        function startNewGameInSlot(slotId, customName = '') {
+            try {
+                clearWorldSceneObjects();
+                generateInitialWorld();
+                spawnStarterVehicles();
+                spawnInitialNPCs();
+                resetToHome();
+                player.hp = player.maxHp;
+                updateHpUI();
+
+                const slotNum = slotId.replace('slot_', '');
+                const worldName = (customName || '').trim() || `우리집 월드 ${slotNum}`;
+                currentSlotId = slotId;
+                currentWorldName = worldName;
+                gameStarted = true;
+
+                saveWorld(false, slotId, worldName);
+                closeSaveModal();
+                showToast(`🌱 새 월드 [${worldName}] 시작! 멋지게 지어보세요!`);
+            } catch (err) {
+                console.error(err);
+                closeSaveModal();
+            }
+        }
+
+        function deleteSaveSlot(slotId) {
+            const slots = getAllSaveSlots();
+            delete slots[slotId];
+            writeAllSaveSlots(slots);
+            pendingDeleteSlotId = null;
+            renderSaveModal(!gameStarted);
+            showToast('🗑️ 세이브 파일을 삭제했어요!');
+        }
+
+        function openSaveModal(isStartScreen = false) {
+            pendingDeleteSlotId = null;
+            const modal = document.getElementById('save-modal');
+            const closeBtn = document.getElementById('btn-close-save-modal');
+            const saveNowBtn = document.getElementById('btn-save-current-now');
+            const titleEl = document.getElementById('save-modal-title');
+            const descEl = document.getElementById('save-modal-desc');
+
+            if (isStartScreen) {
+                closeBtn.classList.add('hidden');
+                saveNowBtn.classList.add('hidden');
+                titleEl.innerHTML = '<span>🧱</span> 우리만의 3D 블럭 월드';
+                descEl.textContent = '새 게임을 시작하거나 저장해 둔 세이브 파일을 선택해 이어서 놀아보세요!';
+            } else {
+                closeBtn.classList.remove('hidden');
+                saveNowBtn.classList.remove('hidden');
+                titleEl.innerHTML = '<span>💾</span> 세이브 파일 관리';
+                descEl.textContent = '다른 슬롯에 새로 저장하거나, 다른 세이브 파일을 불러올 수 있어요!';
+            }
+            renderSaveModal(isStartScreen);
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeSaveModal() {
+            const modal = document.getElementById('save-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function renderSaveModal(isStartScreen = !gameStarted) {
+            const list = document.getElementById('save-slots-list');
+            const slots = getAllSaveSlots();
+            list.innerHTML = '';
+
+            for (let i = 1; i <= MAX_SAVE_SLOTS; i++) {
+                const slotId = `slot_${i}`;
+                const data = slots[slotId];
+                const isCurrent = gameStarted && currentSlotId === slotId;
+
+                const card = document.createElement('div');
+                card.className = `rounded-2xl p-3 border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                    isCurrent ? 'bg-amber-50 border-amber-400' : (data ? 'bg-slate-50 border-slate-200' : 'bg-white border-dashed border-slate-300')
+                }`;
+
+                if (data) {
+                    card.innerHTML = `
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-600 text-white font-extrabold">슬롯 ${i}</span>
+                                <span class="font-extrabold text-sm text-slate-800 truncate">${data.name}</span>
+                                ${isCurrent ? '<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-900 font-extrabold">플레이 중</span>' : ''}
+                            </div>
+                            <div class="text-[11px] text-slate-500 mt-1 font-medium">
+                                🧱 지은 블럭 ${data.blockCount || 0}개 · 🕒 ${data.updatedAt || ''}
+                            </div>
+                        </div>
+                    `;
+                    const btnRow = document.createElement('div');
+                    btnRow.className = 'flex items-center gap-1.5 shrink-0 flex-wrap';
+
+                    if (pendingDeleteSlotId === slotId) {
+                        const confirmDel = document.createElement('button');
+                        confirmDel.className = 'px-2.5 py-1.5 rounded-xl bg-rose-600 text-white font-extrabold text-xs';
+                        confirmDel.textContent = '정말 삭제';
+                        confirmDel.addEventListener('click', () => { initAudio(); deleteSaveSlot(slotId); });
+
+                        const cancelDel = document.createElement('button');
+                        cancelDel.className = 'px-2.5 py-1.5 rounded-xl bg-slate-200 text-slate-700 font-bold text-xs';
+                        cancelDel.textContent = '취소';
+                        cancelDel.addEventListener('click', () => { pendingDeleteSlotId = null; renderSaveModal(isStartScreen); });
+
+                        btnRow.append(confirmDel, cancelDel);
+                    } else {
+                        const loadBtn = document.createElement('button');
+                        loadBtn.className = 'game-btn px-3 py-1.5 rounded-xl bg-gradient-to-b from-emerald-400 to-green-600 text-white font-extrabold text-xs';
+                        loadBtn.textContent = '▶️ 이어하기';
+                        loadBtn.addEventListener('click', () => { initAudio(); playSound('select'); loadFromSlot(slotId); });
+                        btnRow.appendChild(loadBtn);
+
+                        if (!isStartScreen) {
+                            const saveHereBtn = document.createElement('button');
+                            saveHereBtn.className = 'game-btn px-2.5 py-1.5 rounded-xl bg-gradient-to-b from-sky-400 to-blue-600 text-white font-extrabold text-xs';
+                            saveHereBtn.textContent = '💾 덮어쓰기';
+                            saveHereBtn.addEventListener('click', () => {
+                                initAudio(); playSound('select');
+                                const inputName = document.getElementById('new-world-name').value.trim();
+                                saveWorld(true, slotId, inputName || data.name);
+                                renderSaveModal(false);
+                            });
+                            btnRow.appendChild(saveHereBtn);
+                        }
+
+                        const delBtn = document.createElement('button');
+                        delBtn.className = 'px-2.5 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-600 font-extrabold text-xs';
+                        delBtn.textContent = '🗑️';
+                        delBtn.addEventListener('click', () => { pendingDeleteSlotId = slotId; renderSaveModal(isStartScreen); });
+                        btnRow.appendChild(delBtn);
+                    }
+                    card.appendChild(btnRow);
+                } else {
+                    card.innerHTML = `
+                        <div>
+                            <div class="flex items-center gap-1.5">
+                                <span class="text-xs px-2 py-0.5 rounded-full bg-slate-300 text-slate-700 font-extrabold">슬롯 ${i}</span>
+                                <span class="font-bold text-sm text-slate-400">비어 있는 슬롯</span>
+                            </div>
+                        </div>
+                    `;
+                    const btnRow = document.createElement('div');
+                    btnRow.className = 'flex items-center gap-1.5 shrink-0';
+
+                    const newBtn = document.createElement('button');
+                    newBtn.className = 'game-btn px-3 py-1.5 rounded-xl bg-gradient-to-b from-amber-400 to-orange-500 text-white font-extrabold text-xs';
+                    newBtn.textContent = '🌱 여기서 새 게임';
+                    newBtn.addEventListener('click', () => {
+                        initAudio(); playSound('select');
+                        const customName = document.getElementById('new-world-name').value;
+                        startNewGameInSlot(slotId, customName);
+                    });
+                    btnRow.appendChild(newBtn);
+
+                    if (!isStartScreen) {
+                        const saveHereBtn = document.createElement('button');
+                        saveHereBtn.className = 'game-btn px-2.5 py-1.5 rounded-xl bg-gradient-to-b from-sky-400 to-blue-600 text-white font-extrabold text-xs';
+                        saveHereBtn.textContent = '💾 여기에 저장';
+                        saveHereBtn.addEventListener('click', () => {
+                            initAudio(); playSound('select');
+                            const customName = document.getElementById('new-world-name').value.trim();
+                            saveWorld(true, slotId, customName || `우리집 월드 ${i}`);
+                            renderSaveModal(false);
+                        });
+                        btnRow.appendChild(saveHereBtn);
+                    }
+                    card.appendChild(btnRow);
+                }
+                list.appendChild(card);
+            }
+        }
+
+        // --- 13. 터치 / 마우스 / 키보드 컨트롤 연결 ---
+        function setupControls() {
+            // 조이스틱 (직진 보정 포함)
+            const joyZone = document.getElementById('joystick-zone');
+            const joyKnob = document.getElementById('joystick-knob');
+            let joyActiveId = null;
+
+            const updateJoy = (clientX, clientY) => {
+                const rect = joyZone.getBoundingClientRect();
+                const cx = rect.left + rect.width / 2;
+                const cy = rect.top + rect.height / 2;
+                const maxR = rect.width * 0.36;
+                let dx = clientX - cx;
+                let dy = clientY - cy;
+                const dist = Math.hypot(dx, dy);
+                if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+
+                joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+
+                let nx = dx / maxR;
+                let ny = dy / maxR;
+                // 직진 주행 보정 (약간 비스듬해도 똑바로 직진!)
+                if (Math.abs(nx) < 0.28 && Math.abs(ny) > 0.25) nx = 0;
+                if (Math.abs(ny) < 0.28 && Math.abs(nx) > 0.25) ny = 0;
+                input.moveX = nx;
+                input.moveY = ny;
+            };
+
+            const resetJoy = () => {
+                joyActiveId = null;
+                input.moveX = 0;
+                input.moveY = 0;
+                joyKnob.style.transform = 'translate(-50%, -50%)';
+            };
+
+            joyZone.addEventListener('touchstart', e => {
+                e.preventDefault(); initAudio();
+                const t = e.changedTouches[0];
+                joyActiveId = t.identifier;
+                updateJoy(t.clientX, t.clientY);
+            }, { passive: false });
+            joyZone.addEventListener('touchmove', e => {
+                e.preventDefault();
+                for (const t of e.changedTouches) {
+                    if (t.identifier === joyActiveId) updateJoy(t.clientX, t.clientY);
+                }
+            }, { passive: false });
+            joyZone.addEventListener('touchend', e => {
+                for (const t of e.changedTouches) if (t.identifier === joyActiveId) resetJoy();
+            });
+            joyZone.addEventListener('touchcancel', resetJoy);
+
+            let mouseJoy = false;
+            joyZone.addEventListener('mousedown', e => { mouseJoy = true; initAudio(); updateJoy(e.clientX, e.clientY); });
+            window.addEventListener('mousemove', e => { if (mouseJoy) updateJoy(e.clientX, e.clientY); });
+            window.addEventListener('mouseup', () => { if (mouseJoy) { mouseJoy = false; resetJoy(); } });
+
+            // 화면 드래그 시점 회전 (터치 & 마우스)
+            const canvas = document.getElementById('game-canvas');
+            let lookTouchId = null, lastLookX = 0, lastLookY = 0;
+            let mouseLooking = false;
+
+            canvas.addEventListener('touchstart', e => {
+                initAudio();
+                const t = e.changedTouches[0];
+                lookTouchId = t.identifier;
+                lastLookX = t.clientX;
+                lastLookY = t.clientY;
+            }, { passive: true });
+            canvas.addEventListener('touchmove', e => {
+                for (const t of e.changedTouches) {
+                    if (t.identifier === lookTouchId) {
+                        player.yaw -= (t.clientX - lastLookX) * 0.0055;
+                        player.pitch = Math.max(-1.42, Math.min(1.42, player.pitch - (t.clientY - lastLookY) * 0.0045));
+                        lastLookX = t.clientX;
+                        lastLookY = t.clientY;
+                    }
+                }
+            }, { passive: true });
+            canvas.addEventListener('touchend', e => {
+                for (const t of e.changedTouches) if (t.identifier === lookTouchId) lookTouchId = null;
+            });
+
+            canvas.addEventListener('mousedown', e => {
+                if (e.button !== 0) return;
+                initAudio();
+                mouseLooking = true;
+                lastLookX = e.clientX;
+                lastLookY = e.clientY;
+            });
+            window.addEventListener('mousemove', e => {
+                if (!mouseLooking) return;
+                player.yaw -= (e.clientX - lastLookX) * 0.005;
+                player.pitch = Math.max(-1.42, Math.min(1.42, player.pitch - (e.clientY - lastLookY) * 0.004));
+                lastLookX = e.clientX;
+                lastLookY = e.clientY;
+            });
+            window.addEventListener('mouseup', () => { mouseLooking = false; });
+
+            // 키보드
+            window.addEventListener('keydown', e => {
+                if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+                input.keys[e.code] = true;
+            });
+            window.addEventListener('keyup', e => { input.keys[e.code] = false; });
+
+            // 홀드형 버튼 (점프/상승, 하강)
+            const bindHold = (id, key) => {
+                const el = document.getElementById(id);
+                const on = e => { e.preventDefault(); initAudio(); input[key] = true; };
+                const off = () => { input[key] = false; };
+                el.addEventListener('touchstart', on, { passive: false });
+                el.addEventListener('touchend', off);
+                el.addEventListener('touchcancel', off);
+                el.addEventListener('mousedown', on);
+                el.addEventListener('mouseup', off);
+                el.addEventListener('mouseleave', off);
+            };
+            bindHold('btn-jump', 'jump');
+            bindHold('btn-down', 'down');
+
+            // 놓기 / 부수기
+            document.getElementById('btn-place').addEventListener('click', () => { initAudio(); handlePlaceBlock(); });
+            document.getElementById('btn-break').addEventListener('click', () => { initAudio(); handleBreakOrAttack(); });
+
+            // 컨텍스트 액션
+            document.getElementById('btn-context-action').addEventListener('click', () => {
+                initAudio();
+                if (!currentContextTarget) return;
+                if (currentContextTarget.type === 'door') {
+                    toggleDoor(currentContextTarget.key);
+                } else if (currentContextTarget.type === 'tnt') {
+                    igniteTNT(currentContextTarget.key);
+                } else if (currentContextTarget.type === 'bed') {
+                    player.hp = player.maxHp;
+                    updateHpUI();
+                    playSound('heal');
+                    showToast('🛏️ 푹 쉬어서 HP가 100% 회복되었어요!');
+                } else if (currentContextTarget.type === 'vehicle') {
+                    mountVehicle(currentContextTarget.vehicle);
+                }
+            });
+
+            // 운전 컨트롤
+            document.getElementById('btn-vehicle-horn').addEventListener('click', () => {
+                initAudio();
+                if (currentVehicle) playSound(VEHICLE_CONFIG[currentVehicle.type].horn);
+            });
+            document.getElementById('btn-vehicle-exit').addEventListener('click', () => {
+                initAudio();
+                dismountVehicle();
+            });
+
+            // 상단 버튼들
+            document.getElementById('btn-fly').addEventListener('click', () => {
+                initAudio();
+                if (currentVehicle) { showToast('🚗 탈것에서 먼저 내려주세요!'); return; }
+                player.flyMode = !player.flyMode;
+                player.vel.y = 0;
+                showToast(player.flyMode ? '🕊️ 날기 모드 ON! 하늘을 자유롭게 날아보세요!' : '🚶 날기 모드 OFF!');
+            });
+
+            document.getElementById('btn-dive').addEventListener('click', () => {
+                initAudio();
+                if (currentVehicle) dismountVehicle();
+                if (player.inWater || player.headInWater) {
+                    player.pos.set(4.5, 1.5, -8.5);
+                    player.vel.set(0, 0, 0);
+                    showToast('🌿 연못 밖 잔디밭으로 나왔어요!');
+                } else {
+                    player.flyMode = false;
+                    player.pos.set(9.5, -1.5, -8.5);
+                    player.vel.set(0, 0, 0);
+                    showToast('🤿 연못 속으로 풍덩! 위쪽 🤿 버튼으로 언제든 나올 수 있어요!');
+                }
+            });
+
+            document.getElementById('btn-combat-mode').addEventListener('click', () => {
+                initAudio();
+                isCombatMode = !isCombatMode;
+                document.getElementById('combat-mode-icon').textContent = isCombatMode ? '⚔️' : '🛡️';
+                document.getElementById('combat-mode-text').textContent = isCombatMode ? '전투' : '평화';
+                showToast(isCombatMode ? '⚔️ 전투 모드 ON! 좀비와 바퀴벌레를 조심하세요!' : '🛡️ 평화 모드 ON! 몬스터가 공격하지 않아요.');
+            });
+
+            document.getElementById('btn-daynight').addEventListener('click', () => {
+                initAudio();
+                isNight = !isNight;
+                document.getElementById('btn-daynight').textContent = isNight ? '🌙' : '☀️';
+                showToast(isNight ? '🌙 밤이 되었어요! 💡 조명 블럭을 놓아보세요!' : '☀️ 상쾌한 아침이 되었어요!');
+            });
+
+            document.getElementById('btn-home').addEventListener('click', () => {
+                initAudio();
+                resetToHome();
+                showToast('🏠 처음 위치로 이동했어요!');
+            });
+
+            document.getElementById('btn-subway-tp').addEventListener('click', () => {
+                initAudio();
+                if (currentVehicle) dismountVehicle();
+                player.flyMode = false;
+                player.pos.set(0, -6.3, 19.6);
+                player.yaw = Math.PI;
+                player.pitch = -0.05;
+                showToast('🚇 지하 1번 중앙역 승강장에 도착했어요!');
+            });
+
+            document.getElementById('btn-subway-auto').addEventListener('click', () => {
+                initAudio();
+                if (!currentVehicle || !currentVehicle.onUndergroundLoop) {
+                    showToast('🚇 먼저 지하철에 타서 자동운전을 켜주세요!');
+                    return;
+                }
+                subwayAutoDrive = !subwayAutoDrive;
+                updateAutoDriveBtnUI();
+                showToast(subwayAutoDrive ? '🤖 자동운전 시작! 10개 역마다 멈추고 스크린도어가 열려요!' : '🕹️ 수동운전으로 바꿨어요!');
+            });
+
+            // 탈것 차고 모달
+            const garageModal = document.getElementById('garage-modal');
+            document.getElementById('btn-garage').addEventListener('click', () => {
+                initAudio();
+                garageModal.classList.remove('hidden');
+                garageModal.classList.add('flex');
+            });
+            document.getElementById('btn-close-garage').addEventListener('click', () => {
+                garageModal.classList.add('hidden');
+                garageModal.classList.remove('flex');
+            });
+            document.querySelectorAll('.spawn-vehicle-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    initAudio();
+                    const type = btn.getAttribute('data-vehicle');
+                    garageModal.classList.add('hidden');
+                    garageModal.classList.remove('flex');
+
+                    if (type === 'subway' && player.isUnderground) {
+                        const stInfo = getNearestStationInfo(player.pos.x, player.pos.z);
+                        const pose = getSubwayPoseAtS(stInfo.current.s);
+                        spawnVehicle('subway', pose.x, -6.4, pose.z, pose.yaw, { onUndergroundLoop: true, trackS: stInfo.current.s });
+                        showToast(`🚇 ${stInfo.current.name} 선로에 새 지하철이 도착했어요!`);
+                    } else {
+                        const sx = player.pos.x - Math.sin(player.yaw) * 3.2;
+                        const sz = player.pos.z - Math.cos(player.yaw) * 3.2;
+                        const sy = type === 'submarine' && player.inWater ? player.pos.y : 0.5;
+                        spawnVehicle(type, sx, sy, sz, player.yaw);
+                        showToast(`✨ 눈앞에 ${VEHICLE_CONFIG[type].name}을(를) 소환했어요!`);
+                    }
+                    playSound(VEHICLE_CONFIG[type].horn);
+                });
+            });
+
+            // 세이브 모달 버튼들
+            document.getElementById('btn-save').addEventListener('click', () => { initAudio(); openSaveModal(false); });
+            document.getElementById('btn-close-save-modal').addEventListener('click', closeSaveModal);
+            document.getElementById('btn-save-current-now').addEventListener('click', () => {
+                initAudio();
+                saveWorld(true, currentSlotId);
+                renderSaveModal(false);
+            });
+            document.getElementById('btn-new-game-quick').addEventListener('click', () => {
+                initAudio(); playSound('select');
+                const slots = getAllSaveSlots();
+                let targetSlot = 'slot_1';
+                for (let i = 1; i <= MAX_SAVE_SLOTS; i++) {
+                    if (!slots[`slot_${i}`]) { targetSlot = `slot_${i}`; break; }
+                }
+                const customName = document.getElementById('new-world-name').value;
+                startNewGameInSlot(targetSlot, customName);
+            });
+
+            // 초기화 모달
+            const resetModal = document.getElementById('reset-modal');
+            document.getElementById('btn-reset').addEventListener('click', () => {
+                initAudio();
+                resetModal.classList.remove('hidden');
+                resetModal.classList.add('flex');
+            });
+            document.getElementById('btn-cancel-reset').addEventListener('click', () => {
+                resetModal.classList.add('hidden');
+                resetModal.classList.remove('flex');
+            });
+            document.getElementById('btn-confirm-reset').addEventListener('click', () => {
+                resetModal.classList.add('hidden');
+                resetModal.classList.remove('flex');
+                startNewGameInSlot(currentSlotId, currentWorldName);
+                showToast(`🔄 [${currentWorldName}]을(를) 새 땅으로 초기화했어요!`);
+            });
+
+            // 도움말 모달
+            const helpModal = document.getElementById('help-modal');
+            const closeHelp = () => { helpModal.classList.add('hidden'); helpModal.classList.remove('flex'); };
+            document.getElementById('btn-help').addEventListener('click', () => {
+                initAudio();
+                helpModal.classList.remove('hidden');
+                helpModal.classList.add('flex');
+            });
+            document.getElementById('btn-close-help').addEventListener('click', closeHelp);
+            document.getElementById('btn-close-help-x').addEventListener('click', closeHelp);
+
+            // 전체화면 전환 버튼
+            const fsBtn = document.getElementById('btn-fullscreen');
+            if (fsBtn) {
+                fsBtn.addEventListener('click', () => {
+                    initAudio();
+                    const docEl = document.documentElement;
+                    const isFs = document.fullscreenElement || document.webkitFullscreenElement;
+                    if (!isFs) {
+                        const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+                        if (req) {
+                            req.call(docEl).catch(() => {
+                                showToast('📱 아이패드는 사파리 공유(⬆️) → [홈 화면에 추가]로 전체화면 앱이 돼요!');
+                            });
+                        } else {
+                            showToast('📱 아이패드는 사파리 공유(⬆️) → [홈 화면에 추가]로 전체화면 앱이 돼요!');
+                        }
+                    } else {
+                        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+                        if (exit) exit.call(document).catch(() => {});
+                    }
+                });
+            }
+        }
+
+        // 아이패드/아이폰 홈 화면 추가 시 고화질 PNG 앱 아이콘 자동 생성
+        function generateAppleTouchIcon() {
+            try {
+                const c = document.createElement('canvas');
+                c.width = 180; c.height = 180;
+                const ctx = c.getContext('2d');
+                // 하늘 배경
+                const grad = ctx.createLinearGradient(0, 0, 0, 180);
+                grad.addColorStop(0, '#38bdf8');
+                grad.addColorStop(1, '#0284c7');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, 180, 180);
+                // 흙 블럭 본체
+                ctx.fillStyle = '#92400e';
+                ctx.fillRect(30, 42, 120, 108);
+                // 잔디 윗면
+                ctx.fillStyle = '#4ade80';
+                ctx.fillRect(30, 42, 120, 34);
+                ctx.fillStyle = '#22c55e';
+                ctx.fillRect(30, 72, 120, 12);
+                // 픽셀 무늬
+                ctx.fillStyle = '#78350f';
+                ctx.fillRect(46, 98, 16, 16);
+                ctx.fillRect(114, 112, 18, 18);
+                ctx.fillRect(78, 124, 16, 14);
+                // 유리 창문 느낌 포인트
+                ctx.fillStyle = '#bae6fd';
+                ctx.fillRect(68, 92, 44, 30);
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 4;
+                ctx.strokeRect(68, 92, 44, 30);
+                const link = document.getElementById('apple-touch-icon-link');
+                if (link) link.href = c.toDataURL('image/png');
+            } catch (e) {}
+        }
+
+        // --- 14. 메인 루프 & 앱 시작 ---
+        let lastTime = performance.now();
+        function animate(now) {
+            requestAnimationFrame(animate);
+            const dt = Math.min(0.05, (now - lastTime) / 1000);
+            lastTime = now;
+
+            if (gameStarted) {
+                updatePlayer(dt);
+                updateNPCs(dt);
+                updateWaterFlow(dt);
+                updateTNTsAndParticles(dt);
+                updateSubwayScreenDoors(dt);
+            } else {
+                // 시작 화면 뒤로 3D 월드가 천천히 회전하며 미리보기처럼 보이게
+                const t = now * 0.00025;
+                camera.position.set(Math.sin(t) * 16, 10, Math.cos(t) * 16);
+                camera.lookAt(0, 1, 0);
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function startApp() {
+            generateAppleTouchIcon();
+            initThree();
+            buildBlockMaterials();
+            buildUndergroundSubwaySystem();
+            generateInitialWorld();
+            spawnStarterVehicles();
+            spawnInitialNPCs();
+            buildHotbar();
+            buildSubwayRouteDots();
+            setupControls();
+            updateHpUI();
+            openSaveModal(true);
+            requestAnimationFrame(animate);
+        }
+
+        window.onload = startApp;
+    </script>
+</body>
+</html>
